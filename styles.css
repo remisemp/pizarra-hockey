@@ -93,8 +93,8 @@ svg { display: block; }
 .player-label { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); max-width: 90px; padding: 2px 6px; border-radius: 6px; background: rgba(18,22,20,.79); color: white; font-size: clamp(7px, .8vw, 10px); font-weight: 700; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-shadow: 0 1px 2px #000; }
 .player.away .player-label { opacity: .8; }
 .ball { --ball-x: 38; --ball-y: 28; position: absolute; z-index: 7; left: calc(var(--ball-x) * 1%); top: calc(var(--ball-y) * 1%); width: clamp(13px, 1.45vw, 19px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; transition: filter .15s; filter: drop-shadow(0 3px 3px rgba(0,0,0,.52)); }
-.ball span { display: block; width: 100%; height: 100%; border-radius: inherit; background: radial-gradient(circle at 34% 28%, #fff8c1 0 8%, #ffd544 23%, #f6a900 72%, #b76300 100%); border: 1.5px solid rgba(92,49,0,.72); box-shadow: inset -2px -2px 3px rgba(112,54,0,.25); }
-.ball.travelling { filter: drop-shadow(0 3px 3px rgba(0,0,0,.45)) drop-shadow(0 0 8px rgba(255,211,68,.9)); }
+.ball span { display: block; width: 100%; height: 100%; border-radius: inherit; background: radial-gradient(circle at 34% 28%, #9da29f 0 7%, #363a38 22%, #111412 68%, #020302 100%); border: 1.5px solid rgba(255,255,255,.72); box-shadow: inset -2px -2px 3px rgba(0,0,0,.68); }
+.ball.travelling { filter: drop-shadow(0 3px 3px rgba(0,0,0,.55)) drop-shadow(0 0 8px rgba(255,255,255,.78)); }
 .ball.travelling span { animation: ballSpin .24s linear infinite; }
 .board-hint { position: absolute; z-index: 8; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 7px 11px; border-radius: 20px; background: rgba(18,24,20,.76); color: rgba(255,255,255,.86); font-size: 10px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .2s; }
 .board-hint.visible { opacity: 1; }
