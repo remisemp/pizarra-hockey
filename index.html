@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101412">
+  <title>RinkLab · Pizarra táctica</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="RinkLab, inicio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40"><path d="M10 28.5 18.6 11l4.4 2.2-8.7 17.5zM22.7 27.8l3.3-6.6 5 2.5-3.3 6.6z"/><circle cx="28.5" cy="31" r="3.2"/></svg>
+        </span>
+        <span><strong>RinkLab</strong><small>PIZARRA TÁCTICA</small></span>
+      </a>
+
+      <div class="topbar-actions">
+        <button class="icon-button" id="resetBtn" title="Restablecer pizarra" aria-label="Restablecer pizarra">
+          <svg viewBox="0 0 24 24"><path d="M4 4v6h6M20 20v-6h-6M5.6 15a7 7 0 0 0 11.9 2.5L20 14M4 10l2.5-3.5A7 7 0 0 1 18.4 9"/></svg>
+        </button>
+        <button class="secondary-button" id="editTeamBtn">
+          <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0M19 8v6M16 11h6"/></svg>
+          Editar equipo
+        </button>
+        <button class="record-button" id="recordBtn">
+          <span class="record-dot"></span>
+          <span id="recordLabel">Grabar jugada</span>
+          <span class="record-time" id="recordTime" hidden>00:00</span>
+        </button>
+        <button class="mobile-menu" id="mobileMenuBtn" aria-label="Abrir jugadas guardadas">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="board-column">
+        <div class="match-strip">
+          <div class="team-chip home"><span class="kit-dot"></span><span>LOCAL</span><strong id="homeTeamName">Rink Club</strong></div>
+          <div class="period-chip"><span>SESIÓN TÁCTICA</span><strong id="clockLabel">00:00</strong></div>
+          <div class="team-chip away"><span class="kit-dot"></span><span>VISITANTE</span><strong>Rival</strong></div>
+        </div>
+
+        <div class="rink-wrap" id="rinkWrap">
+          <div class="rink" id="rink" aria-label="Pista táctica de hockey sobre patines">
+            <svg class="rink-lines" viewBox="0 0 1200 680" preserveAspectRatio="none" aria-hidden="true">
+              <rect class="rink-boundary" x="10" y="10" width="1180" height="660" rx="74"/>
+              <line class="center-line" x1="600" y1="10" x2="600" y2="670"/>
+              <circle class="center-circle" cx="600" cy="340" r="78"/>
+              <circle class="faceoff-dot" cx="600" cy="340" r="5"/>
+              <circle class="faceoff-dot" cx="300" cy="185" r="5"/>
+              <circle class="faceoff-dot" cx="300" cy="495" r="5"/>
+              <circle class="faceoff-dot" cx="900" cy="185" r="5"/>
+              <circle class="faceoff-dot" cx="900" cy="495" r="5"/>
+              <path class="area-line" d="M10 210h88c93 0 168 58 168 130S191 470 98 470H10"/>
+              <path class="area-line" d="M1190 210h-88c-93 0-168 58-168 130s75 130 168 130h88"/>
+              <path class="goal-crease" d="M65 285h58a55 55 0 0 1 0 110H65z"/>
+              <path class="goal-crease" d="M1135 285h-58a55 55 0 0 0 0 110h58z"/>
+              <path class="goal-frame" d="M48 297H18v86h30"/>
+              <path class="goal-frame" d="M1152 297h30v86h-30"/>
+              <line class="goal-line" x1="65" y1="255" x2="65" y2="425"/>
+              <line class="goal-line" x1="1135" y1="255" x2="1135" y2="425"/>
+              <g class="hashmarks">
+                <path d="M290 167v36M282 185h36M290 477v36M282 495h36M910 167v36M882 185h36M910 477v36M882 495h36"/>
+              </g>
+            </svg>
+
+            <svg class="drawing-layer" id="drawingLayer" viewBox="0 0 1200 680" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <marker id="arrow-pass" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#f6d55c"/></marker>
+                <marker id="arrow-shot" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#ff6b48"/></marker>
+                <marker id="arrow-move" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#48d6c3"/></marker>
+              </defs>
+              <g id="savedDrawings"></g>
+              <g id="draftDrawing"></g>
+            </svg>
+            <div class="players-layer" id="playersLayer"></div>
+            <div class="board-hint" id="boardHint"><span>Arrastra las fichas para colocarlas</span></div>
+          </div>
+        </div>
+
+        <div class="toolbar" role="toolbar" aria-label="Herramientas tácticas">
+          <button class="tool active" data-tool="select" aria-pressed="true">
+            <span class="tool-icon"><svg viewBox="0 0 24 24"><path d="m5 3 14 8-7 2-3 7z"/></svg></span>
+            <span><strong>Mover</strong><small>Colocar fichas</small></span>
+            <kbd>1</kbd>
+          </button>
+          <button class="tool" data-tool="move" aria-pressed="false">
+            <span class="tool-icon move"><svg viewBox="0 0 24 24"><path d="M4 18c4-10 7 2 11-8 1.2-3 2.5-4 5-5M16 5h4v4"/></svg></span>
+            <span><strong>Movimiento</strong><small>Traza recorrido</small></span>
+            <kbd>2</kbd>
+          </button>
+          <button class="tool" data-tool="pass" aria-pressed="false">
+            <span class="tool-icon pass"><svg viewBox="0 0 24 24"><path d="M4 12h15M15 7l5 5-5 5" stroke-dasharray="3 2"/></svg></span>
+            <span><strong>Pase</strong><small>Línea discontinua</small></span>
+            <kbd>3</kbd>
+          </button>
+          <button class="tool" data-tool="shot" aria-pressed="false">
+            <span class="tool-icon shot"><svg viewBox="0 0 24 24"><path d="M4 12h15M15 7l5 5-5 5"/></svg></span>
+            <span><strong>Disparo</strong><small>Flecha a portería</small></span>
+            <kbd>4</kbd>
+          </button>
+          <span class="toolbar-divider"></span>
+          <button class="mini-tool" id="undoBtn" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
+            <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M5 12h9a5 5 0 0 1 5 5"/></svg>
+          </button>
+          <button class="mini-tool" id="clearDrawingsBtn" title="Borrar trazos" aria-label="Borrar trazos">
+            <svg viewBox="0 0 24 24"><path d="m8 4 12 12-4 4H8L3 15zM12 20h9"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <aside class="plays-panel" id="playsPanel">
+        <div class="panel-heading">
+          <div><span class="eyebrow">BIBLIOTECA</span><h2>Jugadas guardadas</h2></div>
+          <button class="close-panel" id="closePanelBtn" aria-label="Cerrar panel"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+
+        <div class="save-card" id="recordingCard" hidden>
+          <span class="live-pill"><i></i> GRABANDO</span>
+          <label for="playNameInput">Nombre de la jugada</label>
+          <input id="playNameInput" type="text" maxlength="40" placeholder="Ej. Salida por banda">
+          <p>Realiza los movimientos en la pista y detén la grabación cuando termines.</p>
+        </div>
+
+        <div class="plays-list" id="playsList"></div>
+
+        <div class="panel-footer">
+          <button class="new-play-button" id="newPlayBtn"><span>＋</span> Nueva grabación</button>
+          <button class="mobile-edit-team" id="mobileEditTeamBtn">
+            <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0M19 8v6M16 11h6"/></svg>
+            Editar plantilla local
+          </button>
+          <p><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2"/></svg> Guardado automático en este dispositivo</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="panel-scrim" id="panelScrim"></div>
+
+  <dialog class="team-dialog" id="teamDialog">
+    <form method="dialog" id="teamForm">
+      <div class="dialog-heading">
+        <div><span class="eyebrow">EQUIPO LOCAL</span><h2>Personalizar plantilla</h2><p>Edita el nombre y dorsal que aparecen en cada ficha.</p></div>
+        <button class="dialog-close" value="cancel" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <label class="team-name-field">Nombre del equipo<input id="teamNameInput" maxlength="24" value="Rink Club"></label>
+      <div class="roster-editor" id="rosterEditor"></div>
+      <div class="dialog-actions"><button class="cancel-button" value="cancel">Cancelar</button><button class="save-button" id="saveTeamBtn" value="default">Guardar cambios</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastIcon">✓</span><span id="toastText">Jugada guardada</span></div>
+  <script src="app.js"></script>
+</body>
+</html>
