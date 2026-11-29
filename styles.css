@@ -61,14 +61,11 @@ svg { display: block; }
 .period-chip strong { margin-top: 3px; font: 700 15px/1 "Montserrat", sans-serif; font-variant-numeric: tabular-nums; }
 
 .rink-wrap { flex: 1; min-height: 300px; display: flex; align-items: center; justify-content: center; }
-.rink { width: min(100%, calc((100vh - 220px) * 1.7647)); aspect-ratio: 1200 / 680; max-height: 100%; position: relative; overflow: hidden; border-radius: clamp(20px, 4.8vw, 66px); background:
-  linear-gradient(90deg, transparent 49.8%, rgba(95,57,27,.025) 50%, transparent 50.2%),
-  repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0, rgba(255,255,255,.025) 1px, transparent 1px, transparent 8px),
-  linear-gradient(102deg, #cbb181, #bca171 46%, #cdb585);
-  box-shadow: inset 0 0 55px rgba(79,48,18,.22), 0 12px 36px rgba(0,0,0,.32); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: contain; }
-.rink::after { content: ""; position: absolute; inset: 5px; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); z-index: 10; }
+.rink { width: min(100%, calc((100vh - 220px) * 1.5286)); aspect-ratio: 1550 / 1014; max-height: 100%; position: relative; overflow: hidden; border-radius: 12px; background: #f4c800 url("assets/pista-hcc.png") center / 100% 100% no-repeat;
+  box-shadow: 0 12px 36px rgba(0,0,0,.32); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: contain; }
+.rink::after { content: ""; position: absolute; inset: 2px; border-radius: 10px; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.24); z-index: 10; }
 .rink-lines, .drawing-layer, .players-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
-.rink-lines { z-index: 1; }
+.rink-lines { z-index: 1; display: none; }
 .rink-lines * { vector-effect: non-scaling-stroke; fill: none; }
 .rink-boundary { stroke: #f4ead6; stroke-width: 5; }
 .center-line, .center-circle, .area-line, .goal-line { stroke: rgba(153,25,29,.67); stroke-width: 2; }
@@ -90,8 +87,15 @@ svg { display: block; }
 .player.away { --player-color: var(--white); --player-text: #141714; }
 .player.keeper { --player-color: #151918; --player-text: white; }
 .player.keeper .player-disc { border-color: #c8f05c; }
+.player.has-ball .player-disc { box-shadow: inset 0 0 0 3px rgba(0,0,0,.12), 0 0 0 5px rgba(255,184,0,.9), 0 0 18px rgba(255,184,0,.85); }
+.player.receiving .player-disc { animation: receivePulse .55s ease-in-out infinite alternate; }
+.possession-badge { position: absolute; left: 50%; bottom: calc(100% + 5px); transform: translateX(-50%); padding: 2px 6px; border-radius: 8px; background: #161a18; color: #ffd351; border: 1px solid rgba(255,211,81,.6); font: 800 7px/1.35 "Segoe UI", sans-serif; letter-spacing: .5px; white-space: nowrap; }
 .player-label { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); max-width: 90px; padding: 2px 6px; border-radius: 6px; background: rgba(18,22,20,.79); color: white; font-size: clamp(7px, .8vw, 10px); font-weight: 700; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-shadow: 0 1px 2px #000; }
 .player.away .player-label { opacity: .8; }
+.ball { --ball-x: 38; --ball-y: 28; position: absolute; z-index: 7; left: calc(var(--ball-x) * 1%); top: calc(var(--ball-y) * 1%); width: clamp(13px, 1.45vw, 19px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; transition: filter .15s; filter: drop-shadow(0 3px 3px rgba(0,0,0,.52)); }
+.ball span { display: block; width: 100%; height: 100%; border-radius: inherit; background: radial-gradient(circle at 34% 28%, #fff8c1 0 8%, #ffd544 23%, #f6a900 72%, #b76300 100%); border: 1.5px solid rgba(92,49,0,.72); box-shadow: inset -2px -2px 3px rgba(112,54,0,.25); }
+.ball.travelling { filter: drop-shadow(0 3px 3px rgba(0,0,0,.45)) drop-shadow(0 0 8px rgba(255,211,68,.9)); }
+.ball.travelling span { animation: ballSpin .24s linear infinite; }
 .board-hint { position: absolute; z-index: 8; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 7px 11px; border-radius: 20px; background: rgba(18,24,20,.76); color: rgba(255,255,255,.86); font-size: 10px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .2s; }
 .board-hint.visible { opacity: 1; }
 
@@ -185,7 +189,7 @@ svg { display: block; }
   .board-column { gap: 10px; }.toolbar { border-radius: 12px; padding: 4px; }.tool { height: 54px; }.player { width: clamp(29px, 9vw, 42px); }.player-label { display: none; }
   .roster-row { grid-template-columns: 38px 48px 1fr; gap: 7px; }.team-dialog form { padding: 18px; }
 }
-@media (max-height: 670px) and (min-width: 861px) { .topbar { height: 64px; }.board-column { padding-top: 10px; padding-bottom: 10px; gap: 8px; }.toolbar { height: 58px; }.tool { height: 46px; }.rink { width: min(100%, calc((100vh - 174px) * 1.7647)); } }
+@media (max-height: 670px) and (min-width: 861px) { .topbar { height: 64px; }.board-column { padding-top: 10px; padding-bottom: 10px; gap: 8px; }.toolbar { height: 58px; }.tool { height: 46px; }.rink { width: min(100%, calc((100vh - 174px) * 1.5286)); } }
 @media (pointer: coarse) {
   button { min-height: 44px; }
   .player { width: clamp(40px, 6.2vw, 60px); }
@@ -195,4 +199,6 @@ svg { display: block; }
   .delete-play { width: 40px; right: 4px; top: 4px; }
 }
 @media (pointer: coarse) and (max-width: 560px) { .player { width: clamp(34px, 10vw, 46px); } }
+@keyframes ballSpin { to { transform: rotate(360deg); } }
+@keyframes receivePulse { to { box-shadow: inset 0 0 0 3px rgba(0,0,0,.12), 0 0 0 7px rgba(255,211,81,.82), 0 0 22px rgba(255,211,81,.8); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

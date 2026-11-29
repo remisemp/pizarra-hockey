@@ -28,12 +28,15 @@
     rink: $("#rink"), playersLayer: $("#playersLayer"), savedDrawings: $("#savedDrawings"), draftDrawing: $("#draftDrawing"),
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
     recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
-    teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"),
+    teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
     toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim")
   };
 
-  let team = safeParse(localStorage.getItem(STORAGE_TEAM), { name: "Rink Club", roster: {} });
+  let team = safeParse(localStorage.getItem(STORAGE_TEAM), { name: "HCCocentainta", roster: {} });
+  if (team.name === "Rink Club") team.name = "HCCocentainta";
   let players = clone(initialPlayers).map(p => ({ ...p, ...(p.side === "home" ? team.roster?.[p.id] : {}) }));
+  let ball = { ownerId: "h1", x: 38, y: 28 };
+  let ballAnimationFrame = null;
   let drawings = [];
   let history = [];
   let tool = "select";
@@ -48,13 +51,92 @@
     els.playersLayer.innerHTML = "";
     players.forEach(player => {
       const node = document.createElement("div");
-      node.className = `player ${player.side}${player.keeper ? " keeper" : ""}`;
+      node.className = `player ${player.side}${player.keeper ? " keeper" : ""}${ball.ownerId === player.id ? " has-ball" : ""}`;
       node.dataset.id = player.id;
       node.style.setProperty("--x", player.x);
       node.style.setProperty("--y", player.y);
-      node.innerHTML = `<span class="player-disc">${escapeHtml(player.number)}</span><span class="player-label">${escapeHtml(player.name)}</span>`;
+      node.innerHTML = `<span class="player-disc">${escapeHtml(player.number)}</span>${ball.ownerId === player.id ? '<span class="possession-badge">POSESIÓN</span>' : ""}<span class="player-label">${escapeHtml(player.name)}</span>`;
       els.playersLayer.appendChild(node);
     });
+  }
+
+  function ownerBallPoint(ownerId = ball.ownerId) {
+    const owner = players.find(player => player.id === ownerId);
+    if (!owner) return { x: ball.x / 100 * VIEW.width, y: ball.y / 100 * VIEW.height };
+    const offsetX = owner.side === "home" ? 3.2 : -3.2;
+    return { x: (owner.x + offsetX) / 100 * VIEW.width, y: (owner.y + 3) / 100 * VIEW.height };
+  }
+
+  function syncBallToOwner() {
+    if (!ball.ownerId) return;
+    const point = ownerBallPoint(); const pos = percentFromPoint(point); ball.x = pos.x; ball.y = pos.y;
+  }
+
+  function renderBall() {
+    syncBallToOwner();
+    els.ball.style.setProperty("--ball-x", ball.x); els.ball.style.setProperty("--ball-y", ball.y);
+    const owner = players.find(player => player.id === ball.ownerId);
+    els.ball.classList.toggle("is-owned", Boolean(owner));
+    els.ball.setAttribute("aria-label", owner ? `Bola en posesión de ${owner.name}, dorsal ${owner.number}` : "Bola libre");
+  }
+
+  function refreshPossession() {
+    $$(".player", els.playersLayer).forEach(node => {
+      const active = node.dataset.id === ball.ownerId; node.classList.toggle("has-ball", active);
+      const badge = $(".possession-badge", node);
+      if (active && !badge) node.insertAdjacentHTML("beforeend", '<span class="possession-badge">POSESIÓN</span>');
+      if (!active && badge) badge.remove();
+    });
+    renderBall();
+  }
+
+  function setBallOwner(playerId, announce = false) {
+    cancelAnimationFrame(ballAnimationFrame);
+    ballAnimationFrame = null;
+    els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    ball.ownerId = playerId;
+    syncBallToOwner();
+    refreshPossession();
+    if (announce) {
+      const owner = players.find(player => player.id === playerId);
+      if (owner) showToast(`Posesión: ${owner.name} · ${owner.number}`, "●");
+    }
+  }
+
+  function nearestPlayer(point, excludeId = null, radius = 125) {
+    let result = null; let best = radius;
+    players.forEach(player => {
+      if (player.id === excludeId) return;
+      const candidate = svgPoint(player); const distance = Math.hypot(candidate.x - point.x, candidate.y - point.y);
+      if (distance < best) { best = distance; result = player; }
+    });
+    return result;
+  }
+
+  function animateBallPath(points, duration = 650, targetId = null) {
+    if (!points?.length) return;
+    cancelAnimationFrame(ballAnimationFrame);
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    const receiver = targetId ? $(`.player[data-id="${targetId}"]`) : null;
+    if (receiver) receiver.classList.add("receiving");
+    ball.ownerId = null; refreshPossession(); els.ball.classList.add("travelling");
+    const segments = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
+    const total = segments.reduce((sum, value) => sum + value, 0) || 1; const started = performance.now();
+    const frame = now => {
+      const progress = clamp((now - started) / Math.max(280, duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1];
+      for (let i = 0; i < segments.length; i++) {
+        if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; break; }
+        passed += segments[i];
+      }
+      const pos = percentFromPoint(point); ball.x = pos.x; ball.y = pos.y; renderBall();
+      if (progress < 1) ballAnimationFrame = requestAnimationFrame(frame);
+      else {
+        ballAnimationFrame = null; els.ball.classList.remove("travelling"); receiver?.classList.remove("receiving");
+        ball.ownerId = targetId; if (targetId) syncBallToOwner(); refreshPossession();
+      }
+    };
+    ballAnimationFrame = requestAnimationFrame(frame);
   }
 
   function escapeHtml(value) {
@@ -95,18 +177,18 @@
   function renderDrawings() { els.savedDrawings.innerHTML = drawings.map(d => drawingMarkup(d)).join(""); }
   function renderDraft() { els.draftDrawing.innerHTML = gesture?.drawing ? drawingMarkup(gesture.drawing, true) : ""; }
 
-  function snapshot() { return { players: clone(players), drawings: clone(drawings) }; }
+  function snapshot() { return { players: clone(players), drawings: clone(drawings), ball: clone(ball) }; }
   function pushHistory() { history.push(snapshot()); if (history.length > 30) history.shift(); }
   function undo() {
     const previous = history.pop();
     if (!previous || playback.running) return;
-    players = previous.players; drawings = previous.drawings; renderPlayers(); renderDrawings();
+    players = previous.players; drawings = previous.drawings; ball = previous.ball || { ownerId: "h1", x: 38, y: 28 }; renderPlayers(); renderBall(); renderDrawings();
   }
 
   function setTool(next) {
     tool = next;
     $$(".tool").forEach(button => { const active = button.dataset.tool === tool; button.classList.toggle("active", active); button.setAttribute("aria-pressed", active); });
-    const hints = { select: "Arrastra las fichas para colocarlas", move: "Arrastra una ficha para dibujar su recorrido", pass: "Arrastra sobre la pista para dibujar un pase", shot: "Arrastra hacia la portería para dibujar un disparo" };
+    const hints = { select: "Toca una ficha para darle la bola o arrástrala para colocarla", move: "Arrastra una ficha para dibujar su recorrido", pass: "Toca o arrastra hacia el receptor para pasarle la bola", shot: "Arrastra hacia una portería para lanzar la bola" };
     els.boardHint.textContent = hints[tool];
     els.boardHint.classList.add("visible");
     clearTimeout(setTool.hintTimer); setTool.hintTimer = setTimeout(() => els.boardHint.classList.remove("visible"), 1800);
@@ -124,7 +206,8 @@
       if (tool === "move") gesture.drawing = { type: "move", points: gesture.points };
     } else if (tool === "pass" || tool === "shot") {
       event.preventDefault(); pushHistory();
-      gesture = { kind: "drawing", pointerId: event.pointerId, startAt: performance.now(), recordAt: recording ? Date.now() - recording.startedAt : null, drawing: { type: tool, points: [start, start] } };
+      const ballStart = ownerBallPoint();
+      gesture = { kind: "drawing", pointerId: event.pointerId, startAt: performance.now(), recordAt: recording ? Date.now() - recording.startedAt : null, drawing: { type: tool, points: [ballStart, start] } };
       renderDraft();
     } else return;
     els.rink.setPointerCapture(event.pointerId);
@@ -139,6 +222,7 @@
       const player = players.find(p => p.id === gesture.playerId);
       player.x = pos.x; player.y = pos.y;
       gesture.node.style.setProperty("--x", player.x); gesture.node.style.setProperty("--y", player.y);
+      if (ball.ownerId === player.id) renderBall();
       samples.forEach(sample => {
         const samplePoint = pointFromEvent(sample); const last = gesture.points[gesture.points.length - 1];
         if (Math.hypot(samplePoint.x - last.x, samplePoint.y - last.y) > 8) gesture.points.push(samplePoint);
@@ -162,12 +246,23 @@
       if (moved) {
         if (gesture.drawing && gesture.points.length > 1) drawings.push(clone(gesture.drawing));
         captureAction({ type: "move", playerId: player.id, points: clone(gesture.points), trail: Boolean(gesture.drawing), duration, at: gesture.recordAt });
+      } else if (tool === "select" && ball.ownerId !== player.id) {
+        setBallOwner(player.id, true);
+        captureAction({ type: "possession", playerId: player.id, duration: 0, at: gesture.recordAt });
       } else history.pop();
     } else {
-      const [first, last] = gesture.drawing.points;
+      const points = gesture.drawing.points; const first = points[0]; let last = points[points.length - 1]; let targetId = null;
+      if (gesture.drawing.type === "pass") {
+        const receiver = nearestPlayer(last, ball.ownerId);
+        if (receiver) { targetId = receiver.id; last = svgPoint(receiver); points[points.length - 1] = last; }
+      } else if (gesture.drawing.type === "shot") {
+        last = { x: last.x >= first.x ? 1135 : 65, y: clamp(last.y, 270, 410) }; points[points.length - 1] = last;
+      }
       if (Math.hypot(last.x - first.x, last.y - first.y) > 15) {
         drawings.push(clone(gesture.drawing));
-        captureAction({ type: gesture.drawing.type, points: clone(gesture.drawing.points), duration: 350, at: gesture.recordAt });
+        const travelDuration = gesture.drawing.type === "pass" ? 650 : 520;
+        captureAction({ type: gesture.drawing.type, points: clone(points), targetId, duration: travelDuration, at: gesture.recordAt });
+        animateBallPath(clone(points), travelDuration, targetId);
       } else history.pop();
     }
     gesture = null; renderDraft(); renderDrawings();
@@ -183,7 +278,7 @@
   function startRecording() {
     if (recording) return;
     stopPlayback();
-    recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), actions: [] };
+    recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
     els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false; els.recordingCard.hidden = false;
     els.playNameInput.value = ""; els.playNameInput.focus(); openMobilePanel(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
     showToast("Grabación iniciada", "●");
@@ -198,7 +293,7 @@
     if (!recording) return;
     clearInterval(recordTimer);
     const name = els.playNameInput.value.trim() || `Jugada ${plays.length + 1}`;
-    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: Date.now() - recording.startedAt, initialPlayers: recording.initialPlayers, initialDrawings: recording.initialDrawings, actions: recording.actions };
+    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: Date.now() - recording.startedAt, initialPlayers: recording.initialPlayers, initialDrawings: recording.initialDrawings, initialBall: recording.initialBall, actions: recording.actions };
     plays.unshift(play); persistPlays(); recording = null;
     els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
@@ -233,7 +328,7 @@
   }
 
   function loadPlay(play) {
-    stopPlayback(); activePlayId = play.id; players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); renderPlayers(); renderDrawings(); renderPlays(); closeMobilePanel(); showToast(`“${play.name}” cargada`);
+    stopPlayback(); activePlayId = play.id; players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); ball = clone(play.initialBall || { ownerId: "h1", x: 38, y: 28 }); renderPlayers(); renderBall(); renderDrawings(); renderPlays(); closeMobilePanel(); showToast(`“${play.name}” cargada`);
   }
 
   function playSequence(play) {
@@ -243,7 +338,8 @@
       const timer = setTimeout(() => {
         if (!playback.running) return;
         if (action.type === "move") animateMove(action);
-        else { drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings(); }
+        else if (action.type === "possession") setBallOwner(action.playerId);
+        else { drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings(); animateBallPath(clone(action.points), action.duration, action.type === "pass" ? action.targetId : null); }
       }, Math.max(0, action.at));
       playback.timers.push(timer);
     });
@@ -266,6 +362,7 @@
       const progress = clamp((now - started) / Math.max(300, action.duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1]; let segmentIndex = segments.length - 1;
       for (let i = 0; i < segments.length; i++) { if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; segmentIndex = i; break; } passed += segments[i]; }
       const pos = percentFromPoint(point); player.x = pos.x; player.y = pos.y; node.style.setProperty("--x", pos.x); node.style.setProperty("--y", pos.y);
+      if (ball.ownerId === player.id) renderBall();
       if (trail) { trail.points = points.slice(0, segmentIndex + 1).concat(point); renderDrawings(); }
       if (progress < 1) playback.frames.push(requestAnimationFrame(frame)); else if (trail) { trail.points = clone(points); renderDrawings(); }
     };
@@ -273,25 +370,25 @@
   }
 
   function stopPlayback() {
-    playback.running = false; playback.timers.forEach(clearTimeout); playback.frames.forEach(cancelAnimationFrame); playback = { running: false, timers: [], frames: [] }; els.clockLabel.textContent = "00:00";
+    playback.running = false; playback.timers.forEach(clearTimeout); playback.frames.forEach(cancelAnimationFrame); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling"); $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving")); playback = { running: false, timers: [], frames: [] }; els.clockLabel.textContent = "00:00";
   }
 
   function resetBoard() {
     stopPlayback(); pushHistory();
-    players = clone(initialPlayers).map(p => ({ ...p, ...(p.side === "home" ? team.roster?.[p.id] : {}) })); drawings = []; activePlayId = null; renderPlayers(); renderDrawings(); renderPlays(); showToast("Pizarra restablecida", "↺");
+    players = clone(initialPlayers).map(p => ({ ...p, ...(p.side === "home" ? team.roster?.[p.id] : {}) })); drawings = []; ball = { ownerId: "h1", x: 38, y: 28 }; activePlayId = null; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); showToast("Pizarra restablecida", "↺");
   }
 
   function openTeamDialog() {
-    els.teamNameInput.value = team.name || "Rink Club";
+    els.teamNameInput.value = team.name || "HCCocentainta";
     els.rosterEditor.innerHTML = players.filter(p => p.side === "home").map(player => `<div class="roster-row" data-id="${player.id}"><span class="roster-preview ${player.keeper ? "keeper" : ""}">${escapeHtml(player.number)}</span><label class="roster-field">Dorsal<input class="number-input" maxlength="3" value="${escapeHtml(player.number)}"></label><label class="roster-field">Nombre del jugador<input class="name-input" maxlength="20" value="${escapeHtml(player.name)}"></label></div>`).join("");
     els.teamDialog.showModal();
   }
 
   function saveTeam(event) {
     event.preventDefault();
-    team.name = els.teamNameInput.value.trim() || "Rink Club"; team.roster ||= {};
+    team.name = els.teamNameInput.value.trim() || "HCCocentainta"; team.roster ||= {};
     $$(".roster-row", els.rosterEditor).forEach(row => { const number = $(".number-input", row).value.trim() || "–"; const name = $(".name-input", row).value.trim() || "Jugador"; team.roster[row.dataset.id] = { number, name }; const player = players.find(p => p.id === row.dataset.id); Object.assign(player, { number, name }); });
-    localStorage.setItem(STORAGE_TEAM, JSON.stringify(team)); els.homeTeamName.textContent = team.name; els.teamDialog.close(); renderPlayers(); showToast("Plantilla actualizada");
+    localStorage.setItem(STORAGE_TEAM, JSON.stringify(team)); els.homeTeamName.textContent = team.name; els.teamDialog.close(); renderPlayers(); renderBall(); showToast("Plantilla actualizada");
   }
 
   function showToast(message, icon = "✓") {
@@ -317,5 +414,5 @@
   window.addEventListener("beforeunload", event => { if (recording) { event.preventDefault(); event.returnValue = ""; } });
   els.rink.addEventListener("contextmenu", event => event.preventDefault());
 
-  els.homeTeamName.textContent = team.name || "Rink Club"; renderPlayers(); renderDrawings(); renderPlays(); setTimeout(() => setTool("select"), 350);
+  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); setTimeout(() => setTool("select"), 350);
 })();

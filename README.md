@@ -2,6 +2,8 @@
 
 Aplicación web sin dependencias de compilación. Permite colocar fichas, dibujar recorridos, pases y disparos, grabar jugadas y reproducirlas. Las jugadas y la personalización del equipo local se guardan en `localStorage`.
 
+La pista utiliza la identidad visual de HCCocentainta. La bola indica visualmente quién tiene la posesión, acompaña al poseedor cuando se mueve, viaja hasta el receptor en los pases y sale animada hacia portería en los disparos.
+
 La interacción usa Pointer Events y está preparada para ratón, lápiz digital y pantallas táctiles. En móviles y tablets la pista bloquea el desplazamiento accidental mientras se dibuja o arrastra una ficha, amplía los objetivos táctiles y adapta la biblioteca a un panel deslizable.
 
 ## Uso
@@ -21,5 +23,7 @@ Después visita `http://localhost:8080`.
 - `3`: dibujar un pase
 - `4`: dibujar un disparo
 - `Ctrl+Z`: deshacer la última acción
+
+Con la herramienta **Mover**, toca una ficha sin arrastrarla para asignarle la posesión. Al usar **Pase**, toca o arrastra hasta otra ficha para que la bola viaje y cambie de poseedor.
 
 Las jugadas guardadas son locales al navegador y dispositivo utilizados.
