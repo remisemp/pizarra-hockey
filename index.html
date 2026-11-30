@@ -25,6 +25,11 @@
           <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0M19 8v6M16 11h6"/></svg>
           Editar equipo
         </button>
+        <button class="cloud-account-button" id="cloudAccountBtn" title="Biblioteca compartida">
+          <span class="cloud-status-dot" id="cloudStatusDot"></span>
+          <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.9A6 6 0 0 0 6.2 9 4.5 4.5 0 0 0 7 18Z"/></svg>
+          <span id="cloudAccountLabel">Conectar</span>
+        </button>
         <button class="record-button" id="recordBtn">
           <span class="record-dot"></span>
           <span id="recordLabel">Grabar jugada</span>
@@ -124,7 +129,7 @@
 
       <aside class="plays-panel" id="playsPanel">
         <div class="panel-heading">
-          <div><span class="eyebrow">BIBLIOTECA</span><h2>Jugadas guardadas</h2></div>
+          <div><span class="eyebrow">BIBLIOTECA</span><h2>Jugadas guardadas</h2><span class="sync-badge local" id="cloudSyncBadge">SOLO LOCAL</span></div>
           <button class="close-panel" id="closePanelBtn" aria-label="Cerrar panel"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
 
@@ -139,11 +144,16 @@
 
         <div class="panel-footer">
           <button class="new-play-button" id="newPlayBtn"><span>＋</span> Nueva grabación</button>
+          <button class="mobile-cloud-button" id="mobileCloudBtn">
+            <span class="cloud-status-dot"></span>
+            <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.9A6 6 0 0 0 6.2 9 4.5 4.5 0 0 0 7 18Z"/></svg>
+            <span id="mobileCloudLabel">Conectar biblioteca compartida</span>
+          </button>
           <button class="mobile-edit-team" id="mobileEditTeamBtn">
             <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0M19 8v6M16 11h6"/></svg>
             Editar plantilla local
           </button>
-          <p><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2"/></svg> Guardado automático en este dispositivo</p>
+          <p id="storageStatusText"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2"/></svg> Guardado automático en este dispositivo</p>
         </div>
       </aside>
     </main>
@@ -163,7 +173,37 @@
     </form>
   </dialog>
 
+  <dialog class="team-dialog cloud-dialog" id="cloudDialog">
+    <div class="cloud-dialog-content">
+      <div class="dialog-heading">
+        <div><span class="eyebrow">BIBLIOTECA HCC</span><h2>Sincronización compartida</h2><p>Accede a las mismas jugadas desde cualquier dispositivo.</p></div>
+        <button class="dialog-close" id="closeCloudDialogBtn" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+
+      <form class="cloud-login" id="cloudLoginForm">
+        <label>Correo electrónico<input id="cloudEmailInput" type="email" autocomplete="email" required placeholder="entrenador@club.com"></label>
+        <label>Contraseña<input id="cloudPasswordInput" type="password" autocomplete="current-password" minlength="6" required placeholder="••••••••"></label>
+        <p class="cloud-error" id="cloudLoginError" role="alert" hidden></p>
+        <button class="save-button cloud-submit" id="cloudLoginBtn" type="submit">Iniciar sesión y sincronizar</button>
+        <p class="cloud-help">Solo los miembros dados de alta en HCCocentainta pueden acceder.</p>
+      </form>
+
+      <section class="cloud-session" id="cloudSessionPanel" hidden>
+        <div class="cloud-user-card">
+          <span class="cloud-user-icon"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg></span>
+          <div><span>USUARIO CONECTADO</span><strong id="cloudUserEmail"></strong><small id="cloudTeamRole"></small></div>
+          <i class="online-dot"></i>
+        </div>
+        <div class="cloud-stats"><div><span>Jugadas compartidas</span><strong id="cloudPlayCount">0</strong></div><div><span>Última sincronización</span><strong id="cloudLastSync">—</strong></div></div>
+        <p class="cloud-error" id="cloudSessionError" role="alert" hidden></p>
+        <div class="dialog-actions cloud-actions"><button class="cancel-button" id="cloudLogoutBtn" type="button">Cerrar sesión</button><button class="save-button" id="cloudSyncBtn" type="button">Sincronizar ahora</button></div>
+      </section>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastIcon">✓</span><span id="toastText">Jugada guardada</span></div>
+  <script src="cloud-config.js"></script>
+  <script src="cloud.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

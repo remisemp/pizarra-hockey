@@ -1,6 +1,6 @@
 # RinkLab · Pizarra táctica de hockey sobre patines
 
-Aplicación web sin dependencias de compilación. Permite colocar fichas, dibujar recorridos, pases y disparos, grabar jugadas y reproducirlas. Las jugadas y la personalización del equipo local se guardan en `localStorage`.
+Aplicación web sin dependencias de compilación. Permite colocar fichas, dibujar recorridos, pases y disparos, grabar jugadas y reproducirlas. La personalización del equipo se guarda localmente y las jugadas pueden sincronizarse con la biblioteca compartida de HCCocentainta en Supabase.
 
 La pista utiliza la identidad visual de HCCocentainta. La bola indica visualmente quién tiene la posesión, acompaña al poseedor cuando se mueve, viaja hasta el receptor en los pases y sale animada hacia portería en los disparos.
 
@@ -28,4 +28,14 @@ Después visita `http://localhost:8080`.
 
 Con la herramienta **Mover**, toca una ficha sin arrastrarla para asignarle la posesión. Al usar **Pase**, toca o arrastra hasta otra ficha para que la bola viaje y cambie de poseedor.
 
-Las jugadas guardadas son locales al navegador y dispositivo utilizados.
+## Biblioteca compartida
+
+Pulsa **Conectar** e inicia sesión con un miembro de HCCocentainta. Al conectar por primera vez, las jugadas que ya existan en el dispositivo se suben a la biblioteca y pasan a estar disponibles desde el móvil, la tablet o cualquier otro equipo.
+
+La aplicación mantiene además una copia local para que sea posible seguir trabajando temporalmente sin conexión. Las nuevas jugadas pendientes se sincronizan cuando vuelve a haber conexión. Los perfiles disponibles son:
+
+- **Administrador**: crea, consulta y elimina cualquier jugada.
+- **Editor**: crea jugadas y elimina las que ha creado.
+- **Solo lectura**: consulta y reproduce la biblioteca, pero sus nuevas grabaciones permanecen locales.
+
+La configuración inicial y el SQL de la base de datos están documentados en [`supabase/README.md`](supabase/README.md). La web solo contiene la clave pública de Supabase; nunca debe añadirse al repositorio una clave secreta.

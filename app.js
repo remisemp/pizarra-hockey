@@ -3,6 +3,7 @@
 
   const STORAGE_PLAYS = "rinklab-plays-v1";
   const STORAGE_TEAM = "rinklab-team-v1";
+  const STORAGE_CLOUD_DELETES = "rinklab-cloud-deletes-v1";
   const VIEW = { width: 1200, height: 680 };
 
   const initialPlayers = [
@@ -30,7 +31,11 @@
     recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
     toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
-    toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn")
+    toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
+    cloudDialog: $("#cloudDialog"), cloudAccountBtn: $("#cloudAccountBtn"), cloudAccountLabel: $("#cloudAccountLabel"), cloudStatusDot: $("#cloudStatusDot"),
+    cloudSyncBadge: $("#cloudSyncBadge"), mobileCloudBtn: $("#mobileCloudBtn"), mobileCloudLabel: $("#mobileCloudLabel"), storageStatusText: $("#storageStatusText"),
+    cloudLoginForm: $("#cloudLoginForm"), cloudLoginBtn: $("#cloudLoginBtn"), cloudEmailInput: $("#cloudEmailInput"), cloudPasswordInput: $("#cloudPasswordInput"), cloudLoginError: $("#cloudLoginError"),
+    cloudSessionPanel: $("#cloudSessionPanel"), cloudUserEmail: $("#cloudUserEmail"), cloudTeamRole: $("#cloudTeamRole"), cloudPlayCount: $("#cloudPlayCount"), cloudLastSync: $("#cloudLastSync"), cloudSessionError: $("#cloudSessionError"), cloudSyncBtn: $("#cloudSyncBtn")
   };
 
   const TOOLBAR_POSITION_KEY = "rinklab-toolbar-position-v1";
@@ -58,6 +63,9 @@
   let toolbarPinned = localStorage.getItem(TOOLBAR_PINNED_KEY) === "true";
   let toolbarCollapsed = localStorage.getItem(TOOLBAR_COLLAPSED_KEY) !== "false";
   let toolbarHandleGesture = null;
+  const cloud = window.RinkLabCloud;
+  let cloudSyncing = false;
+  let cloudLastSyncAt = null;
 
   function renderPlayers() {
     els.playersLayer.innerHTML = "";
@@ -310,6 +318,7 @@
     plays.unshift(play); persistPlays(); recording = null;
     els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
+    if (cloud?.signedIn) uploadPlayToCloud(play);
   }
 
   function formatDuration(ms) { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
@@ -322,7 +331,7 @@
     }
     els.playsList.innerHTML = plays.map(play => `<article class="play-card ${activePlayId === play.id ? "active" : ""}" data-play-id="${play.id}">
       <button class="delete-play" data-action="delete" title="Eliminar jugada" aria-label="Eliminar ${escapeHtml(play.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M8 10v8M12 10v8M16 10v8M6 7l1 14h10l1-14"/></svg></button>
-      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${play.actions.length} acciones</span></div>
+      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${play.actions.length} acciones</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
       <div class="card-actions"><button class="play-action primary" data-action="play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg> Reproducir</button><button class="play-action" data-action="load">Cargar</button></div>
     </article>`).join("");
   }
@@ -337,7 +346,184 @@
 
   function deletePlay(id) {
     const play = plays.find(item => item.id === id); if (!play) return;
+    if (play.cloudId && cloud?.signedIn && cloud.role !== "admin" && play.createdBy !== cloud.user?.id) {
+      showToast("Solo el autor o un administrador puede eliminarla", "!"); return;
+    }
     plays = plays.filter(item => item.id !== id); if (activePlayId === id) activePlayId = null; persistPlays(); renderPlays(); showToast(`“${play.name}” eliminada`, "×");
+    if (play.cloudId) { queueCloudDelete(play.cloudId); if (cloud?.signedIn) processCloudDeletes(); }
+  }
+
+  function cloudDeleteQueue() {
+    const queue = safeParse(localStorage.getItem(STORAGE_CLOUD_DELETES), []);
+    return Array.isArray(queue) ? [...new Set(queue.filter(Boolean))] : [];
+  }
+
+  function queueCloudDelete(id) {
+    localStorage.setItem(STORAGE_CLOUD_DELETES, JSON.stringify([...new Set([...cloudDeleteQueue(), id])]));
+  }
+
+  async function processCloudDeletes() {
+    if (!cloud?.signedIn) return;
+    const remaining = [];
+    for (const id of cloudDeleteQueue()) {
+      try { await cloud.deletePlay(id); }
+      catch { remaining.push(id); }
+    }
+    localStorage.setItem(STORAGE_CLOUD_DELETES, JSON.stringify(remaining));
+  }
+
+  function fromCloudRow(row) {
+    const payload = row?.payload && typeof row.payload === "object" ? row.payload : {};
+    return {
+      ...payload,
+      id: row.id,
+      cloudId: row.id,
+      name: row.name || payload.name || "Jugada",
+      duration: Number(row.duration_ms ?? payload.duration ?? 0),
+      actions: Array.isArray(payload.actions) ? payload.actions : [],
+      createdAt: row.created_at || payload.createdAt,
+      updatedAt: row.updated_at,
+      createdBy: row.created_by,
+      syncStatus: "synced"
+    };
+  }
+
+  function friendlyCloudError(error) {
+    const message = String(error?.message || error || "No se pudo conectar con la biblioteca.");
+    if (/invalid login credentials/i.test(message)) return "El correo o la contraseña no son correctos.";
+    if (/email not confirmed/i.test(message)) return "Debes confirmar el correo electrónico antes de entrar.";
+    if (/failed to fetch|networkerror|load failed/i.test(message)) return "No hay conexión con la biblioteca. Las jugadas siguen guardadas en este dispositivo.";
+    return message;
+  }
+
+  function setCloudError(element, message = "") {
+    if (!element) return;
+    element.textContent = message;
+    element.hidden = !message;
+  }
+
+  function setStorageStatus(text) {
+    const textNode = [...els.storageStatusText.childNodes].find(node => node.nodeType === Node.TEXT_NODE);
+    if (textNode) textNode.textContent = ` ${text}`;
+  }
+
+  function updateCloudUI(mode = cloud?.signedIn ? "online" : "local", error = "") {
+    const signedIn = Boolean(cloud?.signedIn);
+    const dots = [els.cloudStatusDot, $(".cloud-status-dot", els.mobileCloudBtn)].filter(Boolean);
+    dots.forEach(dot => { dot.classList.remove("online", "syncing", "error"); if (mode !== "local") dot.classList.add(mode); });
+    els.cloudSyncBadge.className = `sync-badge ${mode === "local" ? "local" : mode}`;
+
+    if (mode === "syncing") els.cloudSyncBadge.textContent = "SINCRONIZANDO…";
+    else if (mode === "error") els.cloudSyncBadge.textContent = "PENDIENTE DE SINCRONIZAR";
+    else if (signedIn) els.cloudSyncBadge.textContent = `${cloud.team?.name || "HCC"} · SINCRONIZADO`;
+    else els.cloudSyncBadge.textContent = "SOLO LOCAL";
+
+    els.cloudAccountLabel.textContent = signedIn ? (cloud.team?.name || "HCC") : "Conectar";
+    els.mobileCloudLabel.textContent = signedIn ? (mode === "syncing" ? "Sincronizando jugadas…" : `Biblioteca ${cloud.team?.name || "HCC"}`) : "Conectar biblioteca compartida";
+    setStorageStatus(signedIn ? "Copia local y biblioteca compartida" : "Guardado automático en este dispositivo");
+    els.cloudLoginForm.hidden = signedIn;
+    els.cloudSessionPanel.hidden = !signedIn;
+
+    if (signedIn) {
+      const roles = { admin: "Administrador", editor: "Editor", viewer: "Solo lectura" };
+      els.cloudUserEmail.textContent = cloud.user?.email || "Usuario HCC";
+      els.cloudTeamRole.textContent = `${cloud.team?.name || "HCCocentainta"} · ${roles[cloud.role] || cloud.role || "Miembro"}`;
+      els.cloudPlayCount.textContent = String(plays.filter(play => play.cloudId).length);
+      els.cloudLastSync.textContent = cloudLastSyncAt ? cloudLastSyncAt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "Pendiente";
+      setCloudError(els.cloudSessionError, error);
+    } else {
+      setCloudError(els.cloudSessionError);
+    }
+  }
+
+  async function uploadPlayToCloud(play) {
+    if (!cloud?.signedIn || play.cloudId || cloud.role === "viewer") return;
+    try {
+      const row = await cloud.createPlay(play);
+      const saved = fromCloudRow(row);
+      const index = plays.findIndex(item => item.id === play.id);
+      if (index >= 0) plays[index] = saved;
+      if (activePlayId === play.id) activePlayId = saved.id;
+      persistPlays(); renderPlays(); updateCloudUI("online");
+      showToast(`“${saved.name}” compartida con el equipo`, "☁");
+    } catch (error) {
+      const message = friendlyCloudError(error);
+      updateCloudUI("error", message);
+      showToast("Guardada localmente; sincronización pendiente", "!");
+    }
+  }
+
+  async function syncCloudLibrary({ announce = false } = {}) {
+    if (!cloud?.signedIn || cloudSyncing) return;
+    cloudSyncing = true; updateCloudUI("syncing"); setCloudError(els.cloudSessionError);
+    let uploadError = "";
+    try {
+      await processCloudDeletes();
+      const pending = plays.filter(play => !play.cloudId);
+      if (cloud.role !== "viewer") {
+        for (const play of pending) {
+          try {
+            const saved = fromCloudRow(await cloud.createPlay(play));
+            const index = plays.findIndex(item => item.id === play.id);
+            if (index >= 0) plays[index] = saved;
+            if (activePlayId === play.id) activePlayId = saved.id;
+          } catch (error) { uploadError = friendlyCloudError(error); break; }
+        }
+      } else if (pending.length) uploadError = "Tu usuario es de solo lectura; las jugadas nuevas permanecen guardadas localmente.";
+
+      const remoteRows = await cloud.listPlays();
+      const hiddenIds = new Set(cloudDeleteQueue());
+      const pendingLocal = plays.filter(play => !play.cloudId);
+      plays = [...pendingLocal, ...remoteRows.filter(row => !hiddenIds.has(row.id)).map(fromCloudRow)];
+      cloudLastSyncAt = new Date(); persistPlays(); renderPlays();
+      updateCloudUI(uploadError ? "error" : "online", uploadError);
+      if (announce) showToast(uploadError ? "Biblioteca actualizada; quedan jugadas pendientes" : "Biblioteca compartida actualizada", uploadError ? "!" : "☁");
+    } catch (error) {
+      const message = friendlyCloudError(error);
+      updateCloudUI("error", message);
+      if (announce) showToast("No se pudo sincronizar; puedes seguir trabajando", "!");
+    } finally {
+      cloudSyncing = false;
+      els.cloudSyncBtn.disabled = false;
+      els.cloudLoginBtn.disabled = false;
+    }
+  }
+
+  function openCloudDialog() {
+    closeMobilePanel(); updateCloudUI(); setCloudError(els.cloudLoginError);
+    if (!els.cloudDialog.open) els.cloudDialog.showModal();
+  }
+
+  async function loginToCloud(event) {
+    event.preventDefault();
+    setCloudError(els.cloudLoginError); els.cloudLoginBtn.disabled = true; els.cloudLoginBtn.textContent = "Conectando…";
+    try {
+      await cloud.signIn(els.cloudEmailInput.value.trim(), els.cloudPasswordInput.value);
+      els.cloudPasswordInput.value = ""; updateCloudUI("syncing");
+      await syncCloudLibrary({ announce: true });
+    } catch (error) {
+      setCloudError(els.cloudLoginError, friendlyCloudError(error));
+      updateCloudUI(cloud?.signedIn ? "error" : "local");
+    } finally {
+      els.cloudLoginBtn.disabled = false; els.cloudLoginBtn.textContent = "Iniciar sesión y sincronizar";
+    }
+  }
+
+  async function logoutCloud() {
+    try { await cloud.signOut(); }
+    catch { cloud.clearSession(); }
+    cloudLastSyncAt = null; updateCloudUI("local"); els.cloudDialog.close(); showToast("Sesión cerrada; queda disponible la copia local");
+  }
+
+  async function initializeCloud() {
+    if (!cloud?.enabled) { updateCloudUI("local"); return; }
+    updateCloudUI("local");
+    try {
+      if (await cloud.restoreSession()) await syncCloudLibrary();
+    } catch (error) {
+      const message = friendlyCloudError(error);
+      updateCloudUI(cloud.signedIn ? "error" : "local", message);
+    }
   }
 
   function loadPlay(play) {
@@ -516,7 +702,10 @@
     toolbarHandleGesture = null;
   }
 
-  function openMobilePanel() { if (matchMedia("(max-width: 1180px)").matches || isLandscapeBoardMode()) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); } }
+  function openMobilePanel() {
+    if (matchMedia("(max-width: 1180px)").matches || isLandscapeBoardMode()) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); }
+    if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 30_000)) syncCloudLibrary();
+  }
   function closeMobilePanel() { els.playsPanel.classList.remove("open"); els.panelScrim.classList.remove("open"); }
 
   $$(".tool").forEach(button => button.addEventListener("click", () => {
@@ -528,6 +717,9 @@
   $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length) return; pushHistory(); drawings = []; renderDrawings(); });
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
+  els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
+  $("#closeCloudDialogBtn").addEventListener("click", () => els.cloudDialog.close()); $("#cloudLogoutBtn").addEventListener("click", logoutCloud);
+  els.cloudSyncBtn.addEventListener("click", () => { els.cloudSyncBtn.disabled = true; syncCloudLibrary({ announce: true }); });
   els.toolbarPin.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); setToolbarPinned(!toolbarPinned); });
   els.toolbarToggle.addEventListener("pointerdown", beginToolbarHandle); els.toolbarToggle.addEventListener("pointermove", moveToolbarHandle);
   els.toolbarToggle.addEventListener("pointerup", event => endToolbarHandle(event)); els.toolbarToggle.addEventListener("pointercancel", event => endToolbarHandle(event, true));
@@ -538,13 +730,14 @@
     if (event.target.matches("input")) return;
     if (["1", "2", "3", "4"].includes(event.key)) setTool({ 1: "select", 2: "move", 3: "pass", 4: "shot" }[event.key]);
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); }
-    if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); }
+    if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); if (els.cloudDialog.open) els.cloudDialog.close(); }
   });
   window.addEventListener("beforeunload", event => { if (recording) { event.preventDefault(); event.returnValue = ""; } });
   (landscapeMedia.addEventListener ? landscapeMedia.addEventListener("change", syncLandscapeMode) : landscapeMedia.addListener(syncLandscapeMode));
   window.addEventListener("resize", () => { if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink); });
+  window.addEventListener("focus", () => { if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });
   els.rink.addEventListener("contextmenu", event => event.preventDefault());
 
   syncLandscapeMode();
-  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); setTimeout(() => setTool("select"), 350);
+  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); initializeCloud(); setTimeout(() => setTool("select"), 350);
 })();

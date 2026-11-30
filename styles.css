@@ -32,11 +32,17 @@ svg { display: block; }
 .brand strong { font: 800 20px/1 "Montserrat", sans-serif; letter-spacing: -.4px; }
 .brand small { margin-top: 4px; color: var(--muted); font: 700 9px/1 "Montserrat", sans-serif; letter-spacing: 1.8px; }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
-.icon-button, .secondary-button, .record-button, .mobile-menu { border: 1px solid var(--line); background: #141a17; height: 42px; border-radius: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; transition: .18s ease; }
+.icon-button, .secondary-button, .cloud-account-button, .record-button, .mobile-menu { border: 1px solid var(--line); background: #141a17; height: 42px; border-radius: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; transition: .18s ease; }
 .icon-button:hover, .secondary-button:hover { border-color: rgba(255,255,255,.22); background: #1b231f; }
 .icon-button { width: 42px; }
-.icon-button svg, .secondary-button svg, .mobile-menu svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-button svg, .secondary-button svg, .cloud-account-button svg, .mobile-menu svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .secondary-button { padding: 0 16px; font-weight: 600; font-size: 13px; }
+.cloud-account-button { position: relative; padding: 0 13px; color: #c7d0ca; font-weight: 700; font-size: 12px; }
+.cloud-account-button:hover { border-color: rgba(255,255,255,.22); background: #1b231f; }
+.cloud-status-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #69756e; box-shadow: 0 0 0 3px rgba(105,117,110,.12); }
+.cloud-status-dot.online { background: var(--lime); box-shadow: 0 0 0 3px rgba(201,241,92,.14); }
+.cloud-status-dot.syncing { background: var(--yellow); animation: pulse 1s infinite; }
+.cloud-status-dot.error { background: #ff676d; box-shadow: 0 0 0 3px rgba(255,103,109,.13); }
 .record-button { min-width: 154px; border-color: transparent; background: var(--lime); color: #11160f; padding: 0 16px; font-weight: 800; font-size: 13px; }
 .record-button:hover { background: #d8fa76; transform: translateY(-1px); }
 .record-button.recording { background: #ff676d; color: #fff; min-width: 174px; }
@@ -120,6 +126,9 @@ svg { display: block; }
 .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 19px; }
 .eyebrow { color: var(--lime); font: 700 8px/1 "Montserrat", sans-serif; letter-spacing: 1.8px; }
 .panel-heading h2, .dialog-heading h2 { margin: 7px 0 0; font: 700 18px/1.2 "Montserrat", sans-serif; letter-spacing: -.2px; }
+.sync-badge { display: inline-flex; margin-top: 9px; padding: 4px 7px; border-radius: 10px; font-size: 7px; font-weight: 900; letter-spacing: .8px; color: #87938c; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+.sync-badge.online { color: var(--lime); background: rgba(201,241,92,.07); border-color: rgba(201,241,92,.22); }
+.sync-badge.syncing { color: var(--yellow); }.sync-badge.error { color: #ff7a80; }
 .close-panel { display: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .close-panel svg, .dialog-close svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .save-card { margin-bottom: 14px; padding: 14px; border: 1px solid rgba(255,103,109,.32); background: rgba(255,103,109,.06); border-radius: 12px; }
@@ -137,6 +146,7 @@ svg { display: block; }
 .play-card h3 { max-width: calc(100% - 28px); margin: 0 0 7px; font: 700 13px/1.25 "Montserrat", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .play-meta { display: flex; gap: 10px; color: var(--muted); font-size: 9px; }
 .play-meta span { display: inline-flex; align-items: center; gap: 4px; }.play-meta svg { width: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.play-meta .play-sync { margin-left: auto; font-size: 8px; font-weight: 800; }.play-sync.synced { color: var(--lime); }.play-sync.pending { color: #8d9991; }
 .card-actions { display: flex; gap: 6px; margin-top: 12px; }
 .play-action { flex: 1; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.03); color: #d8deda; cursor: pointer; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 5px; }
 .play-action:hover { background: rgba(255,255,255,.07); }.play-action.primary { color: #172011; border-color: transparent; background: var(--lime); }.play-action.primary:hover { background: #d8fa76; }
@@ -150,12 +160,30 @@ svg { display: block; }
 .panel-footer { padding-top: 13px; border-top: 1px solid var(--line); }
 .new-play-button { width: 100%; height: 41px; border: 1px dashed rgba(201,241,92,.35); border-radius: 10px; background: rgba(201,241,92,.035); color: var(--lime); cursor: pointer; font-size: 11px; font-weight: 700; }.new-play-button:hover { background: rgba(201,241,92,.08); }
 .new-play-button span { font-size: 17px; vertical-align: -1px; margin-right: 3px; }
+.mobile-cloud-button { display: flex; width: 100%; height: 41px; margin-top: 8px; border: 1px solid rgba(201,241,92,.2); border-radius: 10px; background: rgba(201,241,92,.035); color: #d2d9d4; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 10px; font-weight: 700; }
+.mobile-cloud-button:hover { background: rgba(201,241,92,.08); }.mobile-cloud-button svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mobile-edit-team { display: none; width: 100%; height: 41px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: #c5cec8; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 11px; font-weight: 700; }.mobile-edit-team svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .panel-footer p { margin: 11px 0 0; color: #59645e; font-size: 8px; text-align: center; display: flex; justify-content: center; gap: 5px; align-items: center; }.panel-footer p svg { width: 11px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 
 .team-dialog { width: min(620px, calc(100vw - 28px)); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 0; background: #171e1a; color: var(--text); box-shadow: 0 35px 90px rgba(0,0,0,.7); }
 .team-dialog::backdrop { background: rgba(3,6,4,.76); backdrop-filter: blur(5px); }
 .team-dialog form { padding: 24px; }
+.cloud-dialog { width: min(500px, calc(100vw - 28px)); }
+.cloud-dialog-content { padding: 24px; }
+.cloud-login { padding: 0 !important; margin-top: 22px; display: grid; gap: 13px; }
+.cloud-login label { color: #abb5af; font-size: 10px; font-weight: 700; }
+.cloud-login input { display: block; width: 100%; height: 42px; margin-top: 6px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; outline: none; background: #0f1412; color: white; }
+.cloud-login input:focus { border-color: rgba(201,241,92,.6); box-shadow: 0 0 0 3px rgba(201,241,92,.07); }
+.cloud-submit { width: 100%; margin-top: 3px; }.cloud-submit:disabled, .cloud-actions button:disabled { opacity: .55; cursor: wait; }
+.cloud-help { margin: 0; color: var(--muted); text-align: center; font-size: 9px; }
+.cloud-error { margin: 0; padding: 9px 10px; border-radius: 8px; color: #ff9ca0; background: rgba(255,103,109,.08); border: 1px solid rgba(255,103,109,.2); font-size: 10px; line-height: 1.4; }
+.cloud-session { margin-top: 21px; }
+.cloud-user-card { display: grid; grid-template-columns: 42px 1fr 10px; gap: 11px; align-items: center; padding: 13px; border: 1px solid rgba(201,241,92,.2); border-radius: 12px; background: rgba(201,241,92,.045); }
+.cloud-user-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; color: #121711; background: var(--lime); }.cloud-user-icon svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.cloud-user-card > div { min-width: 0; display: flex; flex-direction: column; }.cloud-user-card span:not(.cloud-user-icon) { color: #7f8b84; font-size: 7px; font-weight: 900; letter-spacing: 1px; }.cloud-user-card strong { margin-top: 3px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }.cloud-user-card small { margin-top: 3px; color: var(--muted); font-size: 9px; }
+.online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 4px rgba(201,241,92,.1); }
+.cloud-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }.cloud-stats > div { padding: 11px; border-radius: 10px; background: #101512; border: 1px solid var(--line); display: flex; flex-direction: column; }.cloud-stats span { color: var(--muted); font-size: 8px; }.cloud-stats strong { margin-top: 4px; font-size: 12px; }
+.cloud-session .cloud-error { margin-top: 10px; }.cloud-actions { margin-top: 15px; }.cloud-actions button { flex: 1; }
 .dialog-heading { display: flex; justify-content: space-between; align-items: flex-start; }.dialog-heading p { color: var(--muted); font-size: 11px; margin: 7px 0 0; }
 .dialog-close { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
 .team-name-field { display: block; margin-top: 22px; color: #abb5af; font-size: 10px; font-weight: 700; }
@@ -177,7 +205,7 @@ svg { display: block; }
   .tool { min-width: 100px; padding: 0 8px; grid-template-columns: 29px auto; }.tool kbd { display: none; }.tool-icon { width: 29px; height: 29px; }
 }
 @media (max-width: 860px) {
-  body { overflow: auto; }.app-shell { min-height: 100dvh; }.topbar { height: 65px; padding: 0 14px; }.secondary-button { display: none; }.mobile-menu { display: flex; }
+  body { overflow: auto; }.app-shell { min-height: 100dvh; }.topbar { height: 65px; padding: 0 14px; }.secondary-button { display: none; }.mobile-menu { display: flex; }.cloud-account-button { width: 42px; padding: 0; }.cloud-account-button > span:last-child { display: none; }.cloud-account-button .cloud-status-dot { position: absolute; right: 5px; top: 5px; }
   .workspace { display: block; }.board-column { min-height: calc(100dvh - 65px); padding: 12px 12px 16px; }.rink-wrap { min-height: auto; margin: auto 0; }.rink { width: 100%; }
   .toolbar { width: 100%; height: auto; justify-content: center; }.tool { min-width: 0; flex: 1; display: flex; flex-direction: column; height: 58px; padding: 6px 2px; gap: 3px; text-align: center; }.tool > span:nth-child(2) small { display: none; }.tool strong { font-size: 9px; }.tool-icon { height: 27px; width: 29px; }.toolbar-divider, .mini-tool { display: none; }
   .plays-panel { position: fixed; z-index: 50; right: 0; top: 0; bottom: 0; width: min(350px, 88vw); transform: translateX(105%); box-shadow: -25px 0 60px rgba(0,0,0,.5); transition: transform .25s ease; }.plays-panel.open { transform: none; }.close-panel { display: block; }
@@ -185,7 +213,7 @@ svg { display: block; }
   .mobile-edit-team { display: flex; }
 }
 @media (max-width: 560px) {
-  .brand strong { font-size: 17px; }.brand-mark { width: 36px; height: 36px; }.brand small { font-size: 7px; }.icon-button { display: none; }.record-button { min-width: 120px; height: 39px; padding-inline: 11px; }.record-button.recording { min-width: 142px; }
+  .brand strong { font-size: 17px; }.brand-mark { width: 36px; height: 36px; }.brand small { font-size: 7px; }.icon-button, .cloud-account-button { display: none; }.record-button { min-width: 120px; height: 39px; padding-inline: 11px; }.record-button.recording { min-width: 142px; }
   .match-strip { grid-template-columns: 1fr auto 1fr; }.team-chip strong { font-size: 10px; }.period-chip span { display: none; }.period-chip strong { font-size: 12px; }
   .board-column { gap: 10px; }.toolbar { border-radius: 12px; padding: 4px; }.tool { height: 54px; }.player { width: clamp(29px, 9vw, 42px); }.player-label { display: none; }
   .roster-row { grid-template-columns: 38px 48px 1fr; gap: 7px; }.team-dialog form { padding: 18px; }
