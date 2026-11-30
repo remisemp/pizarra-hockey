@@ -29,8 +29,17 @@
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
     recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
-    toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim")
+    toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
+    toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn")
   };
+
+  const TOOLBAR_POSITION_KEY = "rinklab-toolbar-position-v1";
+  const TOOLBAR_PINNED_KEY = "rinklab-toolbar-pinned-v1";
+  const TOOLBAR_COLLAPSED_KEY = "rinklab-toolbar-collapsed-v1";
+  const LANDSCAPE_HELP_KEY = "rinklab-landscape-help-v1";
+  const landscapeMedia = matchMedia("(orientation: landscape) and (pointer: coarse) and (max-height: 820px) and (max-width: 1180px)");
+  const createHomeMarker = element => { const marker = document.createComment(`home:${element.id || element.className}`); element.parentNode.insertBefore(marker, element); return marker; };
+  const elementHomes = new Map([[els.toolbar, createHomeMarker(els.toolbar)], [els.recordBtn, createHomeMarker(els.recordBtn)], [els.mobileMenu, createHomeMarker(els.mobileMenu)]]);
 
   let team = safeParse(localStorage.getItem(STORAGE_TEAM), { name: "HCCocentainta", roster: {} });
   if (team.name === "Rink Club") team.name = "HCCocentainta";
@@ -46,6 +55,9 @@
   let playback = { running: false, timers: [], frames: [] };
   let plays = safeParse(localStorage.getItem(STORAGE_PLAYS), []);
   let activePlayId = null;
+  let toolbarPinned = localStorage.getItem(TOOLBAR_PINNED_KEY) === "true";
+  let toolbarCollapsed = localStorage.getItem(TOOLBAR_COLLAPSED_KEY) !== "false";
+  let toolbarHandleGesture = null;
 
   function renderPlayers() {
     els.playersLayer.innerHTML = "";
@@ -196,6 +208,7 @@
 
   function onPointerDown(event) {
     if (playback.running || gesture || event.button > 0) return;
+    if (event.target.closest("button, .toolbar, .landscape-top-actions")) return;
     const playerNode = event.target.closest(".player");
     const start = pointFromEvent(event);
     if ((tool === "select" || tool === "move") && playerNode) {
@@ -395,15 +408,131 @@
     els.toastText.textContent = message; els.toastIcon.textContent = icon; els.toast.classList.add("show"); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => els.toast.classList.remove("show"), 2600);
   }
 
-  function openMobilePanel() { if (matchMedia("(max-width: 860px)").matches) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); } }
+  function isLandscapeBoardMode() { return landscapeMedia.matches; }
+
+  function restoreElement(element) {
+    const marker = elementHomes.get(element);
+    if (marker?.parentNode) marker.parentNode.insertBefore(element, marker.nextSibling);
+  }
+
+  function setToolbarCollapsed(collapsed, persist = true) {
+    toolbarCollapsed = toolbarPinned ? false : collapsed;
+    els.toolbar.classList.toggle("collapsed", toolbarCollapsed);
+    els.toolbarToggle.setAttribute("aria-label", toolbarCollapsed ? "Abrir herramientas; mantén pulsado para mover la barra" : "Cerrar herramientas; mantén pulsado para mover la barra");
+    els.toolbarToggle.title = toolbarCollapsed ? "Abrir · Mantén pulsado para mover" : "Cerrar · Mantén pulsado para mover";
+    if (persist) localStorage.setItem(TOOLBAR_COLLAPSED_KEY, String(toolbarCollapsed));
+    if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink);
+  }
+
+  function setToolbarPinned(pinned) {
+    toolbarPinned = pinned;
+    localStorage.setItem(TOOLBAR_PINNED_KEY, String(toolbarPinned));
+    els.toolbar.classList.toggle("pinned", toolbarPinned);
+    els.toolbarPin.setAttribute("aria-pressed", String(toolbarPinned));
+    els.toolbarPin.setAttribute("aria-label", toolbarPinned ? "Desfijar barra de herramientas" : "Fijar barra de herramientas abierta");
+    els.toolbarPin.title = toolbarPinned ? "Desfijar barra" : "Fijar barra abierta";
+    if (toolbarPinned) setToolbarCollapsed(false);
+  }
+
+  function positionToolbar(left, top) {
+    const rinkRect = els.rink.getBoundingClientRect();
+    const maxLeft = Math.max(4, rinkRect.width - els.toolbar.offsetWidth - 4);
+    const maxTop = Math.max(4, rinkRect.height - els.toolbar.offsetHeight - 4);
+    els.toolbar.style.left = `${clamp(left, 4, maxLeft)}px`;
+    els.toolbar.style.top = `${clamp(top, 4, maxTop)}px`;
+    els.toolbar.style.right = "auto";
+    els.toolbar.style.bottom = "auto";
+  }
+
+  function keepToolbarInsideRink() {
+    if (!isLandscapeBoardMode() || els.toolbar.parentElement !== els.rink) return;
+    const rinkRect = els.rink.getBoundingClientRect(); const toolbarRect = els.toolbar.getBoundingClientRect();
+    positionToolbar(toolbarRect.left - rinkRect.left, toolbarRect.top - rinkRect.top);
+  }
+
+  function saveToolbarPosition() {
+    const rinkRect = els.rink.getBoundingClientRect(); const toolbarRect = els.toolbar.getBoundingClientRect();
+    const availableX = Math.max(1, rinkRect.width - toolbarRect.width); const availableY = Math.max(1, rinkRect.height - toolbarRect.height);
+    localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify({ x: clamp((toolbarRect.left - rinkRect.left) / availableX, 0, 1), y: clamp((toolbarRect.top - rinkRect.top) / availableY, 0, 1) }));
+  }
+
+  function applySavedToolbarPosition() {
+    const saved = safeParse(localStorage.getItem(TOOLBAR_POSITION_KEY), null);
+    if (!saved || typeof saved.x !== "number" || typeof saved.y !== "number") return;
+    const rinkRect = els.rink.getBoundingClientRect();
+    positionToolbar(saved.x * Math.max(1, rinkRect.width - els.toolbar.offsetWidth), saved.y * Math.max(1, rinkRect.height - els.toolbar.offsetHeight));
+  }
+
+  function syncLandscapeMode() {
+    const active = isLandscapeBoardMode();
+    document.body.classList.toggle("landscape-board-mode", active);
+    if (active) {
+      els.rink.appendChild(els.toolbar);
+      els.landscapeTopActions.append(els.mobileMenu, els.recordBtn);
+      setToolbarPinned(toolbarPinned);
+      setToolbarCollapsed(toolbarPinned ? false : toolbarCollapsed, false);
+      requestAnimationFrame(() => { applySavedToolbarPosition(); keepToolbarInsideRink(); });
+      if (!localStorage.getItem(LANDSCAPE_HELP_KEY)) {
+        localStorage.setItem(LANDSCAPE_HELP_KEY, "shown");
+        setTimeout(() => showToast("Herramientas: toca el botón · mantenlo pulsado para moverlo", "↔"), 650);
+      }
+    } else {
+      restoreElement(els.toolbar); restoreElement(els.recordBtn); restoreElement(els.mobileMenu);
+      els.toolbar.classList.remove("collapsed", "dragging");
+      els.toolbar.style.left = ""; els.toolbar.style.top = ""; els.toolbar.style.right = ""; els.toolbar.style.bottom = "";
+    }
+  }
+
+  function beginToolbarHandle(event) {
+    if (!isLandscapeBoardMode()) return;
+    event.preventDefault(); event.stopPropagation();
+    const toolbarRect = els.toolbar.getBoundingClientRect();
+    toolbarHandleGesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - toolbarRect.left, offsetY: event.clientY - toolbarRect.top, moved: false, dragging: false, timer: null };
+    toolbarHandleGesture.timer = setTimeout(() => {
+      if (!toolbarHandleGesture) return;
+      toolbarHandleGesture.dragging = true; els.toolbar.classList.add("dragging"); navigator.vibrate?.(20);
+    }, 480);
+    els.toolbarToggle.setPointerCapture(event.pointerId);
+  }
+
+  function moveToolbarHandle(event) {
+    const state = toolbarHandleGesture;
+    if (!state || event.pointerId !== state.pointerId) return;
+    event.preventDefault(); event.stopPropagation();
+    const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY);
+    if (!state.dragging && distance > 10) { state.moved = true; clearTimeout(state.timer); }
+    if (!state.dragging) return;
+    const rinkRect = els.rink.getBoundingClientRect();
+    positionToolbar(event.clientX - rinkRect.left - state.offsetX, event.clientY - rinkRect.top - state.offsetY);
+  }
+
+  function endToolbarHandle(event, cancelled = false) {
+    const state = toolbarHandleGesture;
+    if (!state || event.pointerId !== state.pointerId) return;
+    event.preventDefault(); event.stopPropagation(); clearTimeout(state.timer);
+    if (state.dragging) { els.toolbar.classList.remove("dragging"); saveToolbarPosition(); }
+    else if (!state.moved && !cancelled) setToolbarCollapsed(!toolbarCollapsed);
+    try { els.toolbarToggle.releasePointerCapture(event.pointerId); } catch { /* captura ya liberada */ }
+    toolbarHandleGesture = null;
+  }
+
+  function openMobilePanel() { if (matchMedia("(max-width: 1180px)").matches || isLandscapeBoardMode()) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); } }
   function closeMobilePanel() { els.playsPanel.classList.remove("open"); els.panelScrim.classList.remove("open"); }
 
-  $$(".tool").forEach(button => button.addEventListener("click", () => setTool(button.dataset.tool)));
+  $$(".tool").forEach(button => button.addEventListener("click", () => {
+    setTool(button.dataset.tool);
+    if (isLandscapeBoardMode() && !toolbarPinned) setTimeout(() => setToolbarCollapsed(true), 180);
+  }));
   els.rink.addEventListener("pointerdown", onPointerDown); els.rink.addEventListener("pointermove", onPointerMove); els.rink.addEventListener("pointerup", onPointerUp); els.rink.addEventListener("pointercancel", onPointerUp);
   els.recordBtn.addEventListener("click", toggleRecording); $("#newPlayBtn").addEventListener("click", startRecording); $("#resetBtn").addEventListener("click", resetBoard); $("#undoBtn").addEventListener("click", undo);
   $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length) return; pushHistory(); drawings = []; renderDrawings(); });
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
+  els.toolbarPin.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); setToolbarPinned(!toolbarPinned); });
+  els.toolbarToggle.addEventListener("pointerdown", beginToolbarHandle); els.toolbarToggle.addEventListener("pointermove", moveToolbarHandle);
+  els.toolbarToggle.addEventListener("pointerup", event => endToolbarHandle(event)); els.toolbarToggle.addEventListener("pointercancel", event => endToolbarHandle(event, true));
+  els.toolbarToggle.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); if (event.detail === 0) setToolbarCollapsed(!toolbarCollapsed); });
+  els.toolbarToggle.addEventListener("contextmenu", event => event.preventDefault());
   els.rosterEditor.addEventListener("input", event => { const row = event.target.closest(".roster-row"); if (row && event.target.classList.contains("number-input")) $(".roster-preview", row).textContent = event.target.value || "–"; });
   document.addEventListener("keydown", event => {
     if (event.target.matches("input")) return;
@@ -412,7 +541,10 @@
     if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); }
   });
   window.addEventListener("beforeunload", event => { if (recording) { event.preventDefault(); event.returnValue = ""; } });
+  (landscapeMedia.addEventListener ? landscapeMedia.addEventListener("change", syncLandscapeMode) : landscapeMedia.addListener(syncLandscapeMode));
+  window.addEventListener("resize", () => { if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink); });
   els.rink.addEventListener("contextmenu", event => event.preventDefault());
 
+  syncLandscapeMode();
   els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); setTimeout(() => setTool("select"), 350);
 })();

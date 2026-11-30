@@ -100,6 +100,7 @@ svg { display: block; }
 .board-hint.visible { opacity: 1; }
 
 .toolbar { align-self: center; height: 66px; display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 15px; background: #151b18; padding: 6px; box-shadow: var(--shadow); }
+.toolbar-toggle, .toolbar-pin, .landscape-top-actions { display: none; }
 .tool { height: 52px; padding: 0 12px; min-width: 118px; border: 0; border-radius: 10px; display: grid; grid-template-columns: 32px auto 16px; align-items: center; gap: 7px; text-align: left; background: transparent; cursor: pointer; transition: .16s; }
 .tool:hover { background: rgba(255,255,255,.05); }
 .tool.active { background: #27302b; box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
@@ -199,6 +200,48 @@ svg { display: block; }
   .delete-play { width: 40px; right: 4px; top: 4px; }
 }
 @media (pointer: coarse) and (max-width: 560px) { .player { width: clamp(34px, 10vw, 46px); } }
+
+/* Modo táctil horizontal: opción C, barra flotante plegable y desplazable. */
+body.landscape-board-mode { overflow: hidden; overscroll-behavior: none; background: #070b08; }
+.landscape-board-mode .app-shell { width: 100vw; height: 100dvh; min-height: 0; overflow: hidden; }
+.landscape-board-mode .topbar, .landscape-board-mode .match-strip { display: none; }
+.landscape-board-mode .workspace { display: block; width: 100%; height: 100%; min-height: 0; }
+.landscape-board-mode .board-column { width: 100%; height: 100%; min-height: 0; padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); gap: 0; display: flex; align-items: center; justify-content: center; }
+.landscape-board-mode .rink-wrap { width: 100%; height: 100%; min-height: 0; margin: 0; display: flex; align-items: center; justify-content: center; }
+.landscape-board-mode .rink { width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 10px; }
+.landscape-board-mode .landscape-top-actions { position: absolute; z-index: 26; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 7px; pointer-events: auto; }
+.landscape-board-mode .landscape-top-actions .record-button { position: static; display: flex; height: 44px; min-width: 130px; padding: 0 12px; border-radius: 10px; box-shadow: 0 5px 14px rgba(0,0,0,.32); }
+.landscape-board-mode .landscape-top-actions .record-button.recording { min-width: 154px; }
+.landscape-board-mode .landscape-top-actions .mobile-menu { position: static; display: flex; width: 44px; height: 44px; min-height: 44px; background: rgba(17,24,21,.9); box-shadow: 0 5px 14px rgba(0,0,0,.28); }
+.landscape-board-mode .toolbar { position: absolute; z-index: 27; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); width: auto; height: 54px; min-height: 54px; justify-content: flex-start; padding: 4px; gap: 3px; border-radius: 27px; background: rgba(16,23,19,.94); border-color: rgba(255,255,255,.2); box-shadow: 0 8px 24px rgba(0,0,0,.48); backdrop-filter: blur(9px); transition: width .18s ease, background .18s ease, box-shadow .18s ease; touch-action: none; }
+.landscape-board-mode .toolbar-toggle, .landscape-board-mode .toolbar-pin { flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: grab; color: #121711; background: var(--lime); }
+.landscape-board-mode .toolbar-toggle:active, .landscape-board-mode .toolbar.dragging .toolbar-toggle { cursor: grabbing; }
+.landscape-board-mode .toolbar-toggle .toggle-close { font: 500 24px/1 "Segoe UI", sans-serif; transform: translateY(-1px); }
+.landscape-board-mode .toolbar-toggle .toggle-open { display: none; }
+.landscape-board-mode .toolbar-toggle svg, .landscape-board-mode .toolbar-pin svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.landscape-board-mode .toolbar-pin { order: 99; color: #cbd3ce; background: rgba(255,255,255,.08); border-radius: 50%; cursor: pointer; }
+.landscape-board-mode .toolbar-pin[aria-pressed="true"] { color: #121711; background: var(--lime); box-shadow: 0 0 0 2px rgba(201,241,92,.22); }
+.landscape-board-mode .toolbar .tool { flex: 0 0 auto; min-width: 67px; width: auto; height: 44px; min-height: 44px; padding: 0 7px; display: grid; grid-template-columns: 27px auto; gap: 5px; border-radius: 20px; text-align: left; }
+.landscape-board-mode .toolbar .tool-icon { width: 27px; height: 27px; border-radius: 50%; }
+.landscape-board-mode .toolbar .tool strong { font-size: 9px; }
+.landscape-board-mode .toolbar .tool small, .landscape-board-mode .toolbar .tool kbd, .landscape-board-mode .toolbar .toolbar-divider, .landscape-board-mode .toolbar .mini-tool { display: none; }
+.landscape-board-mode .toolbar.collapsed { width: 54px; overflow: hidden; }
+.landscape-board-mode .toolbar.collapsed > :not(.toolbar-toggle) { display: none !important; }
+.landscape-board-mode .toolbar.collapsed .toolbar-toggle .toggle-close { display: none; }
+.landscape-board-mode .toolbar.collapsed .toolbar-toggle .toggle-open { display: grid; place-items: center; }
+.landscape-board-mode .toolbar.dragging { transition: none; box-shadow: 0 12px 34px rgba(0,0,0,.62), 0 0 0 3px rgba(201,241,92,.3); }
+.landscape-board-mode .toolbar.pinned { border-color: rgba(201,241,92,.55); }
+.landscape-board-mode .board-hint { bottom: max(8px, env(safe-area-inset-bottom)); }
+.landscape-board-mode .toast { bottom: max(10px, env(safe-area-inset-bottom)); }
+.landscape-board-mode .plays-panel { position: fixed; z-index: 50; right: 0; top: 0; bottom: 0; width: min(350px, 88vw); transform: translateX(105%); box-shadow: -25px 0 60px rgba(0,0,0,.5); transition: transform .25s ease; }
+.landscape-board-mode .plays-panel.open { transform: none; }
+.landscape-board-mode .close-panel, .landscape-board-mode .mobile-edit-team { display: flex; }
+.landscape-board-mode .panel-scrim { display: block; position: fixed; z-index: 49; inset: 0; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.landscape-board-mode .panel-scrim.open { opacity: 1; pointer-events: auto; }
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 680px) {
+  .landscape-board-mode .toolbar .tool { min-width: 54px; padding-inline: 5px; }
+  .landscape-board-mode .toolbar .tool strong { display: none; }
+}
 @keyframes ballSpin { to { transform: rotate(360deg); } }
 @keyframes receivePulse { to { box-shadow: inset 0 0 0 3px rgba(0,0,0,.12), 0 0 0 7px rgba(255,211,81,.82), 0 0 22px rgba(255,211,81,.8); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

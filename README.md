@@ -6,6 +6,8 @@ La pista utiliza la identidad visual de HCCocentainta. La bola indica visualment
 
 La interacción usa Pointer Events y está preparada para ratón, lápiz digital y pantallas táctiles. En móviles y tablets la pista bloquea el desplazamiento accidental mientras se dibuja o arrastra una ficha, amplía los objetivos táctiles y adapta la biblioteca a un panel deslizable.
 
+En dispositivos táctiles colocados en horizontal, las herramientas se convierten en una barra flotante plegable. Se cierra automáticamente después de elegir una acción, puede fijarse abierta con la chincheta y se puede mover manteniendo pulsado su botón principal y arrastrando.
+
 ## Uso
 
 Abre `index.html` directamente en un navegador moderno. Para servirla localmente desde PowerShell también puedes ejecutar:
