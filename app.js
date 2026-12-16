@@ -9,13 +9,13 @@
   const initialPlayers = [
     { id: "h1", side: "home", number: "7", name: "M. Roca", x: 35, y: 25 },
     { id: "h2", side: "home", number: "4", name: "P. Soler", x: 35, y: 75 },
-    { id: "h3", side: "home", number: "10", name: "A. Vidal", x: 48, y: 39 },
-    { id: "h4", side: "home", number: "9", name: "J. Costa", x: 48, y: 61 },
+    { id: "h3", side: "home", number: "10", name: "A. Vidal", x: 44, y: 39 },
+    { id: "h4", side: "home", number: "9", name: "J. Costa", x: 44, y: 61 },
     { id: "hg", side: "home", number: "1", name: "L. Puig", x: 9, y: 50, keeper: true },
     { id: "a1", side: "away", number: "6", name: "Rival", x: 65, y: 25 },
     { id: "a2", side: "away", number: "8", name: "Rival", x: 65, y: 75 },
-    { id: "a3", side: "away", number: "11", name: "Rival", x: 54, y: 39 },
-    { id: "a4", side: "away", number: "5", name: "Rival", x: 54, y: 61 },
+    { id: "a3", side: "away", number: "11", name: "Rival", x: 56, y: 39 },
+    { id: "a4", side: "away", number: "5", name: "Rival", x: 56, y: 61 },
     { id: "ag", side: "away", number: "1", name: "POR", x: 91, y: 50, keeper: true }
   ];
 
@@ -30,7 +30,7 @@
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
     recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
-    toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
+    toast: $("#toast"), playbackBar: $("#playbackBar"), pbToggle: $("#pbToggle"), pbRestart: $("#pbRestart"), pbSeek: $("#pbSeek"), pbSpeed: $("#pbSpeed"), pbClose: $("#pbClose"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
     toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
     cloudDialog: $("#cloudDialog"), cloudAccountBtn: $("#cloudAccountBtn"), cloudAccountLabel: $("#cloudAccountLabel"), cloudStatusDot: $("#cloudStatusDot"),
     cloudSyncBadge: $("#cloudSyncBadge"), mobileCloudBtn: $("#mobileCloudBtn"), mobileCloudLabel: $("#mobileCloudLabel"), storageStatusText: $("#storageStatusText"),
@@ -57,7 +57,6 @@
   let gesture = null;
   let recording = null;
   let recordTimer = null;
-  let playback = { running: false, timers: [], frames: [] };
   let plays = safeParse(localStorage.getItem(STORAGE_PLAYS), []);
   let activePlayId = null;
   let toolbarPinned = localStorage.getItem(TOOLBAR_PINNED_KEY) === "true";
@@ -134,27 +133,36 @@
     return result;
   }
 
-  function animateBallPath(points, duration = 650, targetId = null) {
-    if (!points?.length) return;
-    cancelAnimationFrame(ballAnimationFrame);
+  function pointAlong(points, progress) {
+    const segments = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
+    const total = segments.reduce((sum, value) => sum + value, 0) || 1; const target = total * progress; let passed = 0;
+    for (let i = 0; i < segments.length; i++) {
+      if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); return { point: { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }, segment: i }; }
+      passed += segments[i];
+    }
+    return { point: points[points.length - 1], segment: Math.max(0, segments.length - 1) };
+  }
+
+  function ballTween(points, duration, targetId) {
     $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
     const receiver = targetId ? $(`.player[data-id="${targetId}"]`) : null;
     if (receiver) receiver.classList.add("receiving");
     ball.ownerId = null; refreshPossession(); els.ball.classList.add("travelling");
-    const segments = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
-    const total = segments.reduce((sum, value) => sum + value, 0) || 1; const started = performance.now();
+    return {
+      duration: Math.max(280, duration),
+      update(progress) { const pos = percentFromPoint(pointAlong(points, progress).point); ball.x = pos.x; ball.y = pos.y; renderBall(); },
+      finish() { els.ball.classList.remove("travelling"); receiver?.classList.remove("receiving"); ball.ownerId = targetId; if (targetId) syncBallToOwner(); refreshPossession(); }
+    };
+  }
+
+  function animateBallPath(points, duration = 650, targetId = null) {
+    if (!points?.length) return;
+    cancelAnimationFrame(ballAnimationFrame);
+    const tween = ballTween(points, duration, targetId); const started = performance.now();
     const frame = now => {
-      const progress = clamp((now - started) / Math.max(280, duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1];
-      for (let i = 0; i < segments.length; i++) {
-        if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; break; }
-        passed += segments[i];
-      }
-      const pos = percentFromPoint(point); ball.x = pos.x; ball.y = pos.y; renderBall();
+      const progress = clamp((now - started) / tween.duration, 0, 1); tween.update(progress);
       if (progress < 1) ballAnimationFrame = requestAnimationFrame(frame);
-      else {
-        ballAnimationFrame = null; els.ball.classList.remove("travelling"); receiver?.classList.remove("receiving");
-        ball.ownerId = targetId; if (targetId) syncBallToOwner(); refreshPossession();
-      }
+      else { ballAnimationFrame = null; tween.finish(); }
     };
     ballAnimationFrame = requestAnimationFrame(frame);
   }
@@ -227,7 +235,8 @@
 
   function onPointerDown(event) {
     if (playback.running || gesture || event.button > 0) return;
-    if (event.target.closest("button, .toolbar, .landscape-top-actions")) return;
+    if (event.target.closest("button, input, .toolbar, .landscape-top-actions, .playback-bar")) return;
+    if (playback.play) stopPlayback();
     const playerNode = event.target.closest(".player");
     const start = pointFromEvent(event);
     if ((tool === "select" || tool === "move") && playerNode) {
@@ -551,46 +560,116 @@
     stopPlayback(); activePlayId = play.id; players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); ball = clone(play.initialBall || { ownerId: "h1", x: 38, y: 28 }); renderPlayers(); renderBall(); renderDrawings(); renderPlays(); closeMobilePanel(); showToast(`“${play.name}” cargada`);
   }
 
-  function playSequence(play) {
-    stopPlayback(); loadPlay(play); playback.running = true;
-    const start = performance.now();
-    play.actions.forEach(action => {
-      const timer = setTimeout(() => {
-        if (!playback.running) return;
-        if (action.type === "move") animateMove(action);
-        else if (action.type === "possession") setBallOwner(action.playerId);
-        else { drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings(); animateBallPath(clone(action.points), action.duration, action.type === "pass" ? action.targetId : null); }
-      }, Math.max(0, action.at));
-      playback.timers.push(timer);
-    });
-    const finalTimer = setTimeout(() => { playback.running = false; els.clockLabel.textContent = formatDuration(play.duration); showToast(`Reproducción de “${play.name}” finalizada`); }, play.duration + 700);
-    playback.timers.push(finalTimer);
-    const tick = () => {
-      if (!playback.running) return;
-      els.clockLabel.textContent = formatDuration(performance.now() - start);
-      playback.frames.push(requestAnimationFrame(tick));
+  const SPEEDS = [0.5, 1, 2];
+  let playbackSpeed = 1;
+  const newPlayback = () => ({ running: false, paused: false, play: null, time: 0, next: 0, tweens: [], raf: null, last: 0 });
+  let playback = newPlayback();
+
+  function moveTween(action) {
+    const player = players.find(p => p.id === action.playerId); const node = $(`.player[data-id="${action.playerId}"]`); if (!player || !node) return null;
+    const points = action.points; const trail = action.trail ? { type: "move", points: [points[0]] } : null; if (trail) drawings.push(trail);
+    return {
+      start: action.at, duration: Math.max(300, action.duration),
+      update(progress) {
+        const { point, segment } = pointAlong(points, progress); const pos = percentFromPoint(point);
+        player.x = pos.x; player.y = pos.y; node.style.setProperty("--x", pos.x); node.style.setProperty("--y", pos.y);
+        if (ball.ownerId === player.id) renderBall();
+        if (trail) { trail.points = progress >= 1 ? clone(points) : points.slice(0, segment + 1).concat(point); renderDrawings(); }
+      },
+      finish() {}
     };
-    tick(); closeMobilePanel();
   }
 
-  function animateMove(action) {
-    const player = players.find(p => p.id === action.playerId); const node = $(`.player[data-id="${action.playerId}"]`); if (!player || !node) return;
-    const points = action.points; const segments = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y)); const total = segments.reduce((sum, n) => sum + n, 0) || 1;
-    const started = performance.now(); const trail = action.trail ? { type: "move", points: [points[0]] } : null; if (trail) drawings.push(trail);
-    const frame = now => {
-      if (!playback.running) return;
-      const progress = clamp((now - started) / Math.max(300, action.duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1]; let segmentIndex = segments.length - 1;
-      for (let i = 0; i < segments.length; i++) { if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; segmentIndex = i; break; } passed += segments[i]; }
-      const pos = percentFromPoint(point); player.x = pos.x; player.y = pos.y; node.style.setProperty("--x", pos.x); node.style.setProperty("--y", pos.y);
-      if (ball.ownerId === player.id) renderBall();
-      if (trail) { trail.points = points.slice(0, segmentIndex + 1).concat(point); renderDrawings(); }
-      if (progress < 1) playback.frames.push(requestAnimationFrame(frame)); else if (trail) { trail.points = clone(points); renderDrawings(); }
-    };
-    playback.frames.push(requestAnimationFrame(frame));
+  function startAction(action) {
+    if (action.type === "move") { const tween = moveTween(action); if (tween) playback.tweens.push(tween); }
+    else if (action.type === "possession") setBallOwner(action.playerId);
+    else {
+      drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings();
+      const tween = ballTween(clone(action.points), action.duration, action.type === "pass" ? action.targetId : null);
+      tween.start = action.at; playback.tweens.push(tween);
+    }
+  }
+
+  function advanceTo(time) {
+    const actions = playback.play.actions;
+    playback.time = time;
+    while (playback.next < actions.length && actions[playback.next].at <= time) startAction(actions[playback.next++]);
+    playback.tweens = playback.tweens.filter(tween => {
+      const progress = clamp((time - tween.start) / tween.duration, 0, 1); tween.update(progress);
+      if (progress >= 1) { tween.finish(); return false; }
+      return true;
+    });
+  }
+
+  function resetPlaybackBoard(play) {
+    cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); ball = clone(play.initialBall || { ownerId: "h1", x: 38, y: 28 });
+    playback.time = 0; playback.next = 0; playback.tweens = [];
+    renderPlayers(); renderBall(); renderDrawings();
+  }
+
+  function updatePlaybackUI() {
+    const ended = !playback.running;
+    els.pbToggle.textContent = ended ? "↺" : playback.paused ? "▶" : "❚❚";
+    els.pbToggle.setAttribute("aria-label", ended ? "Repetir jugada" : playback.paused ? "Reanudar" : "Pausar");
+    els.pbSpeed.textContent = `${playbackSpeed}×`;
+    const total = Math.max(1, playback.play?.duration || 1);
+    els.pbSeek.max = String(total); els.pbSeek.value = String(Math.min(total, playback.time));
+    els.clockLabel.textContent = formatDuration(playback.time);
+  }
+
+  function playbackTick(now) {
+    if (!playback.running || playback.paused) return;
+    const dt = Math.min(now - playback.last, 100); playback.last = now;
+    advanceTo(playback.time + dt * playbackSpeed);
+    const finished = playback.time >= playback.play.duration && playback.next >= playback.play.actions.length && !playback.tweens.length;
+    if (finished) { playback.running = false; playback.raf = null; updatePlaybackUI(); return; }
+    updatePlaybackUI();
+    playback.raf = requestAnimationFrame(playbackTick);
+  }
+
+  function resumePlayback() {
+    if (!playback.play) return;
+    if (!playback.running) { resetPlaybackBoard(playback.play); playback.running = true; }
+    playback.paused = false; playback.last = performance.now();
+    cancelAnimationFrame(playback.raf); playback.raf = requestAnimationFrame(playbackTick); updatePlaybackUI();
+  }
+
+  function pausePlayback() {
+    if (!playback.running) return;
+    playback.paused = true; cancelAnimationFrame(playback.raf); playback.raf = null; updatePlaybackUI();
+  }
+
+  function seekPlayback(time) {
+    if (!playback.play) return;
+    pausePlayback();
+    const target = clamp(time, 0, playback.play.duration);
+    resetPlaybackBoard(playback.play); playback.running = true; playback.paused = true;
+    for (let t = 0; t < target; t += 100) advanceTo(t);
+    advanceTo(target); updatePlaybackUI();
+  }
+
+  function togglePlayback() {
+    if (!playback.play) return;
+    if (!playback.running || playback.paused) resumePlayback(); else pausePlayback();
+  }
+
+  function restartPlayback() { if (playback.play) { seekPlayback(0); resumePlayback(); } }
+
+  function cyclePlaybackSpeed() { playbackSpeed = SPEEDS[(SPEEDS.indexOf(playbackSpeed) + 1) % SPEEDS.length]; updatePlaybackUI(); }
+
+  function playSequence(play) {
+    if (blockedWhileRecording()) return;
+    stopPlayback();
+    activePlayId = play.id; playback.play = play; resetPlaybackBoard(play); renderPlays(); closeMobilePanel();
+    els.playbackBar.hidden = false; resumePlayback();
   }
 
   function stopPlayback() {
-    playback.running = false; playback.timers.forEach(clearTimeout); playback.frames.forEach(cancelAnimationFrame); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling"); $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving")); playback = { running: false, timers: [], frames: [] }; els.clockLabel.textContent = "00:00";
+    cancelAnimationFrame(playback.raf); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    playback = newPlayback(); els.playbackBar.hidden = true; els.clockLabel.textContent = "00:00";
   }
 
   function resetBoard() {
@@ -734,6 +813,8 @@
     setTool(button.dataset.tool);
     if (isLandscapeBoardMode() && !toolbarPinned) setTimeout(() => setToolbarCollapsed(true), 180);
   }));
+  els.pbToggle.addEventListener("click", togglePlayback); els.pbRestart.addEventListener("click", restartPlayback); els.pbSpeed.addEventListener("click", cyclePlaybackSpeed); els.pbClose.addEventListener("click", stopPlayback);
+  els.pbSeek.addEventListener("input", () => seekPlayback(Number(els.pbSeek.value)));
   els.rink.addEventListener("pointerdown", onPointerDown); els.rink.addEventListener("pointermove", onPointerMove); els.rink.addEventListener("pointerup", onPointerUp); els.rink.addEventListener("pointercancel", onPointerUp);
   els.recordBtn.addEventListener("click", toggleRecording); $("#newPlayBtn").addEventListener("click", startRecording); $("#resetBtn").addEventListener("click", resetBoard); $("#undoBtn").addEventListener("click", undo);
   $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length || blockedWhileRecording()) return; pushHistory(); drawings = []; renderDrawings(); });
@@ -750,6 +831,7 @@
   els.rosterEditor.addEventListener("input", event => { const row = event.target.closest(".roster-row"); if (row && event.target.classList.contains("number-input")) $(".roster-preview", row).textContent = event.target.value || "–"; });
   document.addEventListener("keydown", event => {
     if (event.target.matches("input")) return;
+    if (event.key === " " && playback.play && !event.target.closest("button")) { event.preventDefault(); togglePlayback(); return; }
     if (["1", "2", "3", "4"].includes(event.key)) setTool({ 1: "select", 2: "move", 3: "pass", 4: "shot" }[event.key]);
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); }
     if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); if (els.cloudDialog.open) els.cloudDialog.close(); }

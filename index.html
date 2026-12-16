@@ -86,6 +86,13 @@
             <div class="ball is-owned" id="ball" role="img" aria-label="Bola en posesión del jugador 7"><span></span></div>
             <div class="board-hint" id="boardHint"><span>Arrastra las fichas para colocarlas</span></div>
             <div class="landscape-top-actions" id="landscapeTopActions"></div>
+            <div class="playback-bar" id="playbackBar" role="group" aria-label="Controles de reproducción" hidden>
+              <button type="button" id="pbRestart" aria-label="Reiniciar jugada" title="Reiniciar">⏮</button>
+              <button type="button" id="pbToggle" aria-label="Pausar" title="Pausar / reanudar (barra espaciadora)">❚❚</button>
+              <input type="range" id="pbSeek" min="0" max="1" value="0" step="10" aria-label="Posición de la jugada">
+              <button type="button" id="pbSpeed" aria-label="Cambiar velocidad" title="Velocidad">1×</button>
+              <button type="button" id="pbClose" aria-label="Cerrar reproducción" title="Cerrar">✕</button>
+            </div>
           </div>
         </div>
 
