@@ -1,7 +1,7 @@
 // Service worker de RinkLab: la aplicación funciona sin conexión.
 // Estrategia: precarga del shell + "stale-while-revalidate" para recursos del mismo origen.
 // Las peticiones a Supabase (otro origen) no se interceptan nunca.
-const CACHE = "rinklab-shell-v1";
+const CACHE = "rinklab-shell-v2";
 const SHELL = [
   "./", "./index.html", "./styles.css", "./app.js", "./cloud.js", "./cloud-config.js",
   "./manifest.webmanifest", "./assets/pista-hcc.png",

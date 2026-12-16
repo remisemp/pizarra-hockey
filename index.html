@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="RinkLab">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -54,6 +54,12 @@
           <div class="team-chip home"><span class="kit-dot"></span><span>LOCAL</span><strong id="homeTeamName">HCCocentainta</strong></div>
           <div class="period-chip"><span>SESIÓN TÁCTICA</span><strong id="clockLabel">00:00</strong></div>
           <div class="team-chip away"><span class="kit-dot"></span><span>VISITANTE</span><strong>Rival</strong></div>
+        </div>
+
+        <div class="rotate-hint" id="rotateHint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 9a6 6 0 0 1 4-4M21 15a6 6 0 0 1-4 4"/></svg>
+          <span>Gira el móvil para ver la pista más grande</span>
+          <button type="button" id="rotateHintClose" aria-label="Cerrar aviso">✕</button>
         </div>
 
         <div class="rink-wrap" id="rinkWrap">
@@ -147,13 +153,6 @@
           <button class="close-panel" id="closePanelBtn" aria-label="Cerrar panel"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
 
-        <div class="save-card" id="recordingCard" hidden>
-          <span class="live-pill"><i></i> GRABANDO</span>
-          <label for="playNameInput">Nombre de la jugada</label>
-          <input id="playNameInput" type="text" maxlength="40" placeholder="Ej. Salida por banda">
-          <p>Realiza los movimientos en la pista y detén la grabación cuando termines.</p>
-        </div>
-
         <div class="plays-list" id="playsList"></div>
 
         <div class="panel-footer">
@@ -184,6 +183,16 @@
       <label class="team-name-field">Nombre del equipo<input id="teamNameInput" maxlength="24" value="HCCocentainta"></label>
       <div class="roster-editor" id="rosterEditor"></div>
       <div class="dialog-actions"><button class="cancel-button" value="cancel">Cancelar</button><button class="save-button" id="saveTeamBtn" value="default">Guardar cambios</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="team-dialog save-dialog" id="saveDialog">
+    <form id="saveForm" method="dialog">
+      <div class="dialog-heading">
+        <div><span class="eyebrow">GRABACIÓN TERMINADA</span><h2>Guardar jugada</h2><p id="saveSummary"></p></div>
+      </div>
+      <label class="team-name-field">Nombre de la jugada<input id="playNameInput" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Ej. Salida por banda"></label>
+      <div class="dialog-actions"><button class="cancel-button" id="discardPlayBtn" type="button">Descartar</button><button class="save-button" id="savePlayBtn" type="submit">Guardar</button></div>
     </form>
   </dialog>
 

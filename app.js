@@ -28,7 +28,7 @@
   const els = {
     rink: $("#rink"), playersLayer: $("#playersLayer"), savedDrawings: $("#savedDrawings"), draftDrawing: $("#draftDrawing"),
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
-    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
+    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), playNameInput: $("#playNameInput"), saveDialog: $("#saveDialog"), saveForm: $("#saveForm"), saveSummary: $("#saveSummary"), discardPlayBtn: $("#discardPlayBtn"), rotateHint: $("#rotateHint"), rotateHintClose: $("#rotateHintClose"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
     toast: $("#toast"), playbackBar: $("#playbackBar"), pbToggle: $("#pbToggle"), pbRestart: $("#pbRestart"), pbSeek: $("#pbSeek"), pbSpeed: $("#pbSpeed"), pbClose: $("#pbClose"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
     toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
@@ -56,6 +56,8 @@
   let tool = "select";
   let gesture = null;
   let recording = null;
+  let pendingRecording = null;
+  let wakeLock = null;
   let recordTimer = null;
   let plays = safeParse(localStorage.getItem(STORAGE_PLAYS), []);
   let activePlayId = null;
@@ -320,8 +322,8 @@
     if (recording) return;
     stopPlayback();
     recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
-    els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false; els.recordingCard.hidden = false;
-    els.playNameInput.value = ""; openMobilePanel(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
+    els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false;
+    closeMobilePanel(); updateWakeLock(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
     showToast("Grabación iniciada", "●");
   }
 
@@ -333,20 +335,46 @@
   function stopRecording() {
     if (!recording) return;
     clearInterval(recordTimer);
-    if (!recording.actions.length) {
-      recording = null; resetRecordingUI(); showToast("Grabación vacía descartada", "!");
-      return;
-    }
-    const name = els.playNameInput.value.trim() || `Jugada ${plays.length + 1}`;
-    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: Date.now() - recording.startedAt, initialPlayers: recording.initialPlayers, initialDrawings: recording.initialDrawings, initialBall: recording.initialBall, actions: recording.actions };
-    plays.unshift(play); persistPlays(); recording = null;
-    resetRecordingUI();
+    const finished = recording; finished.duration = Date.now() - finished.startedAt;
+    recording = null; resetRecordingUI(); updateWakeLock();
+    if (!finished.actions.length) { showToast("Grabación vacía descartada", "!"); return; }
+    pendingRecording = finished;
+    els.playNameInput.value = ""; els.playNameInput.placeholder = `Jugada ${plays.length + 1}`;
+    els.saveSummary.textContent = `${formatDuration(finished.duration)} · ${actionsLabel(finished.actions.length)}`;
+    els.saveDialog.showModal();
+  }
+
+  function savePendingRecording(event) {
+    event.preventDefault();
+    if (!pendingRecording) { els.saveDialog.close(); return; }
+    const rec = pendingRecording; pendingRecording = null;
+    const name = els.playNameInput.value.trim() || els.playNameInput.placeholder;
+    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: rec.duration, initialPlayers: rec.initialPlayers, initialDrawings: rec.initialDrawings, initialBall: rec.initialBall, actions: rec.actions };
+    plays.unshift(play); persistPlays(); els.saveDialog.close();
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
     if (cloud?.signedIn) uploadPlayToCloud(play);
   }
 
+  function discardPendingRecording() {
+    const rec = pendingRecording; pendingRecording = null; els.saveDialog.close();
+    if (rec) { players = rec.initialPlayers; drawings = rec.initialDrawings; ball = rec.initialBall; history = []; renderPlayers(); renderBall(); renderDrawings(); }
+    showToast("Grabación descartada", "×");
+  }
+
+  async function updateWakeLock() {
+    const needed = Boolean(recording) || (playback.running && !playback.paused);
+    try {
+      if (needed && !wakeLock && navigator.wakeLock && document.visibilityState === "visible") {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } else if (!needed && wakeLock) { const lock = wakeLock; wakeLock = null; await lock.release(); }
+    } catch { /* la pantalla podrá apagarse; no es crítico */ }
+  }
+
+  function actionsLabel(n) { return `${n} ${n === 1 ? "acción" : "acciones"}`; }
+
   function resetRecordingUI() {
-    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
+    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.clockLabel.textContent = "00:00";
   }
 
   function formatDuration(ms) { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
@@ -359,7 +387,7 @@
     }
     els.playsList.innerHTML = plays.map(play => `<article class="play-card ${activePlayId === play.id ? "active" : ""}" data-play-id="${play.id}">
       <button class="delete-play" data-action="delete" title="Eliminar jugada" aria-label="Eliminar ${escapeHtml(play.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M8 10v8M12 10v8M16 10v8M6 7l1 14h10l1-14"/></svg></button>
-      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${play.actions.length} acciones</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
+      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${actionsLabel(play.actions.length)}</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
       <div class="card-actions"><button class="play-action primary" data-action="play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg> Reproducir</button><button class="play-action" data-action="load">Cargar</button></div>
     </article>`).join("");
   }
@@ -624,7 +652,7 @@
     const dt = Math.min(now - playback.last, 100); playback.last = now;
     advanceTo(playback.time + dt * playbackSpeed);
     const finished = playback.time >= playback.play.duration && playback.next >= playback.play.actions.length && !playback.tweens.length;
-    if (finished) { playback.running = false; playback.raf = null; updatePlaybackUI(); return; }
+    if (finished) { playback.running = false; playback.raf = null; updatePlaybackUI(); updateWakeLock(); return; }
     updatePlaybackUI();
     playback.raf = requestAnimationFrame(playbackTick);
   }
@@ -633,12 +661,12 @@
     if (!playback.play) return;
     if (!playback.running) { resetPlaybackBoard(playback.play); playback.running = true; }
     playback.paused = false; playback.last = performance.now();
-    cancelAnimationFrame(playback.raf); playback.raf = requestAnimationFrame(playbackTick); updatePlaybackUI();
+    cancelAnimationFrame(playback.raf); playback.raf = requestAnimationFrame(playbackTick); updatePlaybackUI(); updateWakeLock();
   }
 
   function pausePlayback() {
     if (!playback.running) return;
-    playback.paused = true; cancelAnimationFrame(playback.raf); playback.raf = null; updatePlaybackUI();
+    playback.paused = true; cancelAnimationFrame(playback.raf); playback.raf = null; updatePlaybackUI(); updateWakeLock();
   }
 
   function seekPlayback(time) {
@@ -669,7 +697,7 @@
   function stopPlayback() {
     cancelAnimationFrame(playback.raf); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
     $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
-    playback = newPlayback(); els.playbackBar.hidden = true; els.clockLabel.textContent = "00:00";
+    playback = newPlayback(); els.playbackBar.hidden = true; els.clockLabel.textContent = "00:00"; updateWakeLock();
   }
 
   function resetBoard() {
@@ -815,6 +843,11 @@
   }));
   els.pbToggle.addEventListener("click", togglePlayback); els.pbRestart.addEventListener("click", restartPlayback); els.pbSpeed.addEventListener("click", cyclePlaybackSpeed); els.pbClose.addEventListener("click", stopPlayback);
   els.pbSeek.addEventListener("input", () => seekPlayback(Number(els.pbSeek.value)));
+  els.saveForm.addEventListener("submit", savePendingRecording); els.discardPlayBtn.addEventListener("click", discardPendingRecording);
+  els.saveDialog.addEventListener("cancel", event => event.preventDefault());
+  if (sessionStorage.getItem("rinklab-rotate-hint") === "closed") els.rotateHint.hidden = true;
+  els.rotateHintClose.addEventListener("click", () => { els.rotateHint.hidden = true; sessionStorage.setItem("rinklab-rotate-hint", "closed"); });
+  document.addEventListener("visibilitychange", updateWakeLock);
   els.rink.addEventListener("pointerdown", onPointerDown); els.rink.addEventListener("pointermove", onPointerMove); els.rink.addEventListener("pointerup", onPointerUp); els.rink.addEventListener("pointercancel", onPointerUp);
   els.recordBtn.addEventListener("click", toggleRecording); $("#newPlayBtn").addEventListener("click", startRecording); $("#resetBtn").addEventListener("click", resetBoard); $("#undoBtn").addEventListener("click", undo);
   $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length || blockedWhileRecording()) return; pushHistory(); drawings = []; renderDrawings(); });
@@ -836,7 +869,7 @@
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); }
     if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); if (els.cloudDialog.open) els.cloudDialog.close(); }
   });
-  window.addEventListener("beforeunload", event => { if (recording) { event.preventDefault(); event.returnValue = ""; } });
+  window.addEventListener("beforeunload", event => { if (recording || pendingRecording) { event.preventDefault(); event.returnValue = ""; } });
   (landscapeMedia.addEventListener ? landscapeMedia.addEventListener("change", syncLandscapeMode) : landscapeMedia.addListener(syncLandscapeMode));
   window.addEventListener("resize", () => { if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink); });
   window.addEventListener("focus", () => { if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });

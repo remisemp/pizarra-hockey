@@ -17,9 +17,11 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI Variable", "Segoe UI", Arial, sans-serif; overflow: hidden; }
+html, body { height: 100%; overscroll-behavior: none; }
+html { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI Variable", "Segoe UI", Arial, sans-serif; overflow: hidden; }
 button, input { font: inherit; }
+input { -webkit-user-select: text; user-select: text; }
 button { color: inherit; }
 svg { display: block; }
 
@@ -261,7 +263,8 @@ body.landscape-board-mode { overflow: hidden; overscroll-behavior: none; backgro
 .landscape-board-mode .toolbar.dragging { transition: none; box-shadow: 0 12px 34px rgba(0,0,0,.62), 0 0 0 3px rgba(201,241,92,.3); }
 .landscape-board-mode .toolbar.pinned { border-color: rgba(201,241,92,.55); }
 .landscape-board-mode .board-hint { bottom: max(8px, env(safe-area-inset-bottom)); }
-.landscape-board-mode .toast { top: max(10px, env(safe-area-inset-top)); }
+.landscape-board-mode .toast { left: auto; right: max(10px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 54px); transform: translateY(-12px); max-width: 52vw; }
+.landscape-board-mode .toast.show { transform: none; }
 .landscape-board-mode .plays-panel { position: fixed; z-index: 50; right: 0; top: 0; bottom: 0; width: min(350px, 88vw); transform: translateX(105%); box-shadow: -25px 0 60px rgba(0,0,0,.5); transition: transform .25s ease; }
 .landscape-board-mode .plays-panel.open { transform: none; }
 .landscape-board-mode .close-panel, .landscape-board-mode .mobile-edit-team { display: flex; }
@@ -285,3 +288,29 @@ body.landscape-board-mode { overflow: hidden; overscroll-behavior: none; backgro
 .landscape-board-mode .playback-bar { position: absolute; bottom: auto; left: max(10px, env(safe-area-inset-left)); transform: none; width: min(400px, calc(100% - 260px)); top: max(8px, env(safe-area-inset-top)); }
 @media (max-width: 860px) { .playback-bar { position: fixed; top: auto; bottom: 92px; } }
 @media (pointer: coarse) { .playback-bar button { min-width: 44px; height: 44px; } }
+
+/* Aviso de giro y guardado (móvil) */
+.rotate-hint { display: none; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border: 1px solid rgba(201,241,92,.28); border-radius: 12px; background: rgba(201,241,92,.06); color: #d6ddd8; font-size: 12px; font-weight: 600; }
+.rotate-hint svg { flex: 0 0 22px; width: 22px; fill: none; stroke: var(--lime); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rotate-hint span { flex: 1; }
+.rotate-hint button { flex: 0 0 auto; width: 34px; min-height: 0; height: 34px; border: 0; border-radius: 8px; background: transparent; color: #9aa5a0; cursor: pointer; }
+@media (orientation: portrait) and (max-width: 560px) { .rotate-hint:not([hidden]) { display: flex; } }
+.save-dialog { width: min(420px, calc(100vw - 28px)); }
+.save-dialog .team-name-field input { height: 46px; font-size: 16px; }
+@media (max-width: 860px) {
+  .board-column { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .board-hint { position: fixed; bottom: 158px; }
+}
+
+/* Pantallas bajas (móvil en horizontal): panel de jugadas compacto */
+@media (max-height: 520px) {
+  .plays-panel { padding: 12px 14px 10px; overflow-y: auto; }
+  .panel-heading { margin-bottom: 8px; }
+  .panel-heading h2 { margin-top: 3px; font-size: 15px; }
+  .sync-badge { margin-top: 5px; }
+  .plays-list { flex: 1 0 150px; }
+  .panel-footer { padding-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .panel-footer .new-play-button { grid-column: 1 / -1; height: 40px; }
+  .panel-footer .mobile-cloud-button, .panel-footer .mobile-edit-team { height: 40px; margin-top: 0; font-size: 10px; }
+  .panel-footer p { display: none; }
+}
