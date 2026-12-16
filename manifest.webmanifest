@@ -1,0 +1,17 @@
+{
+  "name": "RinkLab · Pizarra táctica",
+  "short_name": "RinkLab",
+  "description": "Pizarra táctica de hockey sobre patines: dibuja, graba y reproduce jugadas.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c100e",
+  "theme_color": "#101412",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

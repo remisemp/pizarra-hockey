@@ -18,6 +18,10 @@ python -m http.server 8080 --directory pizarra-hockey
 
 Después visita `http://localhost:8080`.
 
+## Instalación y uso sin conexión (PWA)
+
+Servida por HTTPS (o `localhost`), la aplicación registra un service worker que guarda en caché todos sus archivos: tras la primera carga se abre y funciona sin conexión, y puede instalarse en la pantalla de inicio del móvil o la tablet. Las jugadas grabadas sin red quedan en el dispositivo y se suben a la biblioteca al recuperar la conexión. Al publicar una versión nueva, se aplica en la siguiente apertura; para forzar el refresco de la caché, cambia `CACHE` en `sw.js`. Abrir `index.html` con `file://` no activa el modo sin conexión.
+
 ## Controles
 
 - `1`: mover fichas sin trazo
