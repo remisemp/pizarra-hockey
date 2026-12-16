@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#101412">
   <title>RinkLab · Pizarra táctica</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="RinkLab">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -49,6 +56,12 @@
           <div class="team-chip away"><span class="kit-dot"></span><span>VISITANTE</span><strong>Rival</strong></div>
         </div>
 
+        <div class="rotate-hint" id="rotateHint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 9a6 6 0 0 1 4-4M21 15a6 6 0 0 1-4 4"/></svg>
+          <span>Gira el móvil para ver la pista más grande</span>
+          <button type="button" id="rotateHintClose" aria-label="Cerrar aviso">✕</button>
+        </div>
+
         <div class="rink-wrap" id="rinkWrap">
           <div class="rink" id="rink" aria-label="Pista táctica de hockey sobre patines">
             <svg class="rink-lines" viewBox="0 0 1200 680" preserveAspectRatio="none" aria-hidden="true">
@@ -86,6 +99,13 @@
             <div class="ball is-owned" id="ball" role="img" aria-label="Bola en posesión del jugador 7"><span></span></div>
             <div class="board-hint" id="boardHint"><span>Arrastra las fichas para colocarlas</span></div>
             <div class="landscape-top-actions" id="landscapeTopActions"></div>
+            <div class="playback-bar" id="playbackBar" role="group" aria-label="Controles de reproducción" hidden>
+              <button type="button" id="pbRestart" aria-label="Reiniciar jugada" title="Reiniciar">⏮</button>
+              <button type="button" id="pbToggle" aria-label="Pausar" title="Pausar / reanudar (barra espaciadora)">❚❚</button>
+              <input type="range" id="pbSeek" min="0" max="1" value="0" step="10" aria-label="Posición de la jugada">
+              <button type="button" id="pbSpeed" aria-label="Cambiar velocidad" title="Velocidad">1×</button>
+              <button type="button" id="pbClose" aria-label="Cerrar reproducción" title="Cerrar">✕</button>
+            </div>
           </div>
         </div>
 
@@ -133,13 +153,6 @@
           <button class="close-panel" id="closePanelBtn" aria-label="Cerrar panel"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
 
-        <div class="save-card" id="recordingCard" hidden>
-          <span class="live-pill"><i></i> GRABANDO</span>
-          <label for="playNameInput">Nombre de la jugada</label>
-          <input id="playNameInput" type="text" maxlength="40" placeholder="Ej. Salida por banda">
-          <p>Realiza los movimientos en la pista y detén la grabación cuando termines.</p>
-        </div>
-
         <div class="plays-list" id="playsList"></div>
 
         <div class="panel-footer">
@@ -173,12 +186,28 @@
     </form>
   </dialog>
 
+  <dialog class="team-dialog save-dialog" id="saveDialog">
+    <form id="saveForm" method="dialog">
+      <div class="dialog-heading">
+        <div><span class="eyebrow">GRABACIÓN TERMINADA</span><h2>Guardar jugada</h2><p id="saveSummary"></p></div>
+      </div>
+      <label class="team-name-field">Nombre de la jugada<input id="playNameInput" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Ej. Salida por banda"></label>
+      <div class="dialog-actions"><button class="cancel-button" id="discardPlayBtn" type="button">Descartar</button><button class="save-button" id="savePlayBtn" type="submit">Guardar</button></div>
+    </form>
+  </dialog>
+
   <dialog class="team-dialog cloud-dialog" id="cloudDialog">
     <div class="cloud-dialog-content">
       <div class="dialog-heading">
         <div><span class="eyebrow">BIBLIOTECA HCC</span><h2>Sincronización compartida</h2><p>Accede a las mismas jugadas desde cualquier dispositivo.</p></div>
         <button class="dialog-close" id="closeCloudDialogBtn" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
+
+      <section class="shared-mode-card" id="sharedModePanel" hidden>
+        <strong>Modo jugador · solo lectura</strong>
+        <p>Estás viendo las jugadas compartidas por tu entrenador. Puedes reproducirlas, pero no modificarlas. Si eres entrenador, inicia sesión abajo.</p>
+        <button class="cancel-button" id="exitSharedBtn" type="button">Salir del modo jugador</button>
+      </section>
 
       <form class="cloud-login" id="cloudLoginForm">
         <label>Correo electrónico<input id="cloudEmailInput" type="email" autocomplete="email" required placeholder="entrenador@club.com"></label>
@@ -195,6 +224,17 @@
           <i class="online-dot"></i>
         </div>
         <div class="cloud-stats"><div><span>Jugadas compartidas</span><strong id="cloudPlayCount">0</strong></div><div><span>Última sincronización</span><strong id="cloudLastSync">—</strong></div></div>
+        <div class="share-card" id="shareCard" hidden>
+          <strong>Enlace para jugadores</strong>
+          <p id="shareHelp"></p>
+          <div id="shareActive" hidden>
+            <input id="shareLinkInput" type="text" readonly aria-label="Enlace para jugadores" onfocus="this.select()">
+            <div class="share-actions"><button class="save-button" id="shareCopyBtn" type="button">Copiar enlace</button><button class="cancel-button" id="shareNativeBtn" type="button">Compartir…</button></div>
+          </div>
+          <button class="save-button" id="shareEnableBtn" type="button">Crear enlace para jugadores</button>
+          <button class="cancel-button" id="shareDisableBtn" type="button">Desactivar enlace</button>
+          <p class="cloud-error" id="shareError" role="alert" hidden></p>
+        </div>
         <p class="cloud-error" id="cloudSessionError" role="alert" hidden></p>
         <div class="dialog-actions cloud-actions"><button class="cancel-button" id="cloudLogoutBtn" type="button">Cerrar sesión</button><button class="save-button" id="cloudSyncBtn" type="button">Sincronizar ahora</button></div>
       </section>
@@ -205,5 +245,10 @@
   <script src="cloud-config.js"></script>
   <script src="cloud.js"></script>
   <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+    }
+  </script>
 </body>
 </html>

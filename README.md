@@ -18,6 +18,10 @@ python -m http.server 8080 --directory pizarra-hockey
 
 Después visita `http://localhost:8080`.
 
+## Instalación y uso sin conexión (PWA)
+
+Servida por HTTPS (o `localhost`), la aplicación registra un service worker que guarda en caché todos sus archivos: tras la primera carga se abre y funciona sin conexión, y puede instalarse en la pantalla de inicio del móvil o la tablet. Las jugadas grabadas sin red quedan en el dispositivo y se suben a la biblioteca al recuperar la conexión. Al publicar una versión nueva, se aplica en la siguiente apertura; para forzar el refresco de la caché, cambia `CACHE` en `sw.js`. Abrir `index.html` con `file://` no activa el modo sin conexión.
+
 ## Controles
 
 - `1`: mover fichas sin trazo
@@ -37,5 +41,9 @@ La aplicación mantiene además una copia local para que sea posible seguir trab
 - **Administrador**: crea, consulta y elimina cualquier jugada.
 - **Editor**: crea jugadas y elimina las que ha creado.
 - **Solo lectura**: consulta y reproduce la biblioteca, pero sus nuevas grabaciones permanecen locales.
+
+### Enlace para jugadores (sin cuenta)
+
+Un **administrador** puede crear desde **Conectar → Enlace para jugadores** un enlace que se comparte por WhatsApp. Quien lo abra entra en *modo jugador*: ve y reproduce todas las jugadas del equipo, sin cuenta y sin poder grabar, borrar ni modificar nada. La biblioteca se guarda en el dispositivo y sigue disponible sin conexión; al abrir la app con red se actualiza sola. Si el administrador desactiva el enlace, deja de funcionar al instante y puede crear uno nuevo. Requiere ejecutar `supabase/share-link.sql` una vez.
 
 La configuración inicial y el SQL de la base de datos están documentados en [`supabase/README.md`](supabase/README.md). La web solo contiene la clave pública de Supabase; nunca debe añadirse al repositorio una clave secreta.

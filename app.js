@@ -4,18 +4,21 @@
   const STORAGE_PLAYS = "rinklab-plays-v1";
   const STORAGE_TEAM = "rinklab-team-v1";
   const STORAGE_CLOUD_DELETES = "rinklab-cloud-deletes-v1";
+  const SHARED_TOKEN_KEY = "rinklab-shared-token-v1";
+  const SHARED_CACHE_KEY = "rinklab-shared-library-v1";
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const VIEW = { width: 1200, height: 680 };
 
   const initialPlayers = [
     { id: "h1", side: "home", number: "7", name: "M. Roca", x: 35, y: 25 },
     { id: "h2", side: "home", number: "4", name: "P. Soler", x: 35, y: 75 },
-    { id: "h3", side: "home", number: "10", name: "A. Vidal", x: 48, y: 39 },
-    { id: "h4", side: "home", number: "9", name: "J. Costa", x: 48, y: 61 },
+    { id: "h3", side: "home", number: "10", name: "A. Vidal", x: 44, y: 39 },
+    { id: "h4", side: "home", number: "9", name: "J. Costa", x: 44, y: 61 },
     { id: "hg", side: "home", number: "1", name: "L. Puig", x: 9, y: 50, keeper: true },
     { id: "a1", side: "away", number: "6", name: "Rival", x: 65, y: 25 },
     { id: "a2", side: "away", number: "8", name: "Rival", x: 65, y: 75 },
-    { id: "a3", side: "away", number: "11", name: "Rival", x: 54, y: 39 },
-    { id: "a4", side: "away", number: "5", name: "Rival", x: 54, y: 61 },
+    { id: "a3", side: "away", number: "11", name: "Rival", x: 56, y: 39 },
+    { id: "a4", side: "away", number: "5", name: "Rival", x: 56, y: 61 },
     { id: "ag", side: "away", number: "1", name: "POR", x: 91, y: 50, keeper: true }
   ];
 
@@ -28,9 +31,10 @@
   const els = {
     rink: $("#rink"), playersLayer: $("#playersLayer"), savedDrawings: $("#savedDrawings"), draftDrawing: $("#draftDrawing"),
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
-    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), recordingCard: $("#recordingCard"), playNameInput: $("#playNameInput"),
+    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), playNameInput: $("#playNameInput"), saveDialog: $("#saveDialog"), saveForm: $("#saveForm"), saveSummary: $("#saveSummary"), discardPlayBtn: $("#discardPlayBtn"), rotateHint: $("#rotateHint"), rotateHintClose: $("#rotateHintClose"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
-    toast: $("#toast"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
+    sharedModePanel: $("#sharedModePanel"), exitSharedBtn: $("#exitSharedBtn"), shareCard: $("#shareCard"), shareHelp: $("#shareHelp"), shareActive: $("#shareActive"), shareLinkInput: $("#shareLinkInput"), shareCopyBtn: $("#shareCopyBtn"), shareNativeBtn: $("#shareNativeBtn"), shareEnableBtn: $("#shareEnableBtn"), shareDisableBtn: $("#shareDisableBtn"), shareError: $("#shareError"),
+    toast: $("#toast"), playbackBar: $("#playbackBar"), pbToggle: $("#pbToggle"), pbRestart: $("#pbRestart"), pbSeek: $("#pbSeek"), pbSpeed: $("#pbSpeed"), pbClose: $("#pbClose"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
     toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
     cloudDialog: $("#cloudDialog"), cloudAccountBtn: $("#cloudAccountBtn"), cloudAccountLabel: $("#cloudAccountLabel"), cloudStatusDot: $("#cloudStatusDot"),
     cloudSyncBadge: $("#cloudSyncBadge"), mobileCloudBtn: $("#mobileCloudBtn"), mobileCloudLabel: $("#mobileCloudLabel"), storageStatusText: $("#storageStatusText"),
@@ -56,8 +60,13 @@
   let tool = "select";
   let gesture = null;
   let recording = null;
+  let pendingRecording = null;
+  let sharedMode = false;
+  let sharedBackup = null;
+  let sharedFetchedAt = 0;
+  const sharedMeta = { team: "", offline: false };
+  let wakeLock = null;
   let recordTimer = null;
-  let playback = { running: false, timers: [], frames: [] };
   let plays = safeParse(localStorage.getItem(STORAGE_PLAYS), []);
   let activePlayId = null;
   let toolbarPinned = localStorage.getItem(TOOLBAR_PINNED_KEY) === "true";
@@ -134,27 +143,36 @@
     return result;
   }
 
-  function animateBallPath(points, duration = 650, targetId = null) {
-    if (!points?.length) return;
-    cancelAnimationFrame(ballAnimationFrame);
+  function pointAlong(points, progress) {
+    const segments = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
+    const total = segments.reduce((sum, value) => sum + value, 0) || 1; const target = total * progress; let passed = 0;
+    for (let i = 0; i < segments.length; i++) {
+      if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); return { point: { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }, segment: i }; }
+      passed += segments[i];
+    }
+    return { point: points[points.length - 1], segment: Math.max(0, segments.length - 1) };
+  }
+
+  function ballTween(points, duration, targetId) {
     $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
     const receiver = targetId ? $(`.player[data-id="${targetId}"]`) : null;
     if (receiver) receiver.classList.add("receiving");
     ball.ownerId = null; refreshPossession(); els.ball.classList.add("travelling");
-    const segments = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
-    const total = segments.reduce((sum, value) => sum + value, 0) || 1; const started = performance.now();
+    return {
+      duration: Math.max(280, duration),
+      update(progress) { const pos = percentFromPoint(pointAlong(points, progress).point); ball.x = pos.x; ball.y = pos.y; renderBall(); },
+      finish() { els.ball.classList.remove("travelling"); receiver?.classList.remove("receiving"); ball.ownerId = targetId; if (targetId) syncBallToOwner(); refreshPossession(); }
+    };
+  }
+
+  function animateBallPath(points, duration = 650, targetId = null) {
+    if (!points?.length) return;
+    cancelAnimationFrame(ballAnimationFrame);
+    const tween = ballTween(points, duration, targetId); const started = performance.now();
     const frame = now => {
-      const progress = clamp((now - started) / Math.max(280, duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1];
-      for (let i = 0; i < segments.length; i++) {
-        if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; break; }
-        passed += segments[i];
-      }
-      const pos = percentFromPoint(point); ball.x = pos.x; ball.y = pos.y; renderBall();
+      const progress = clamp((now - started) / tween.duration, 0, 1); tween.update(progress);
       if (progress < 1) ballAnimationFrame = requestAnimationFrame(frame);
-      else {
-        ballAnimationFrame = null; els.ball.classList.remove("travelling"); receiver?.classList.remove("receiving");
-        ball.ownerId = targetId; if (targetId) syncBallToOwner(); refreshPossession();
-      }
+      else { ballAnimationFrame = null; tween.finish(); }
     };
     ballAnimationFrame = requestAnimationFrame(frame);
   }
@@ -197,11 +215,22 @@
   function renderDrawings() { els.savedDrawings.innerHTML = drawings.map(d => drawingMarkup(d)).join(""); }
   function renderDraft() { els.draftDrawing.innerHTML = gesture?.drawing ? drawingMarkup(gesture.drawing, true) : ""; }
 
-  function snapshot() { return { players: clone(players), drawings: clone(drawings), ball: clone(ball) }; }
+  function snapshot() { return { players: clone(players), drawings: clone(drawings), ball: clone(ball), rec: recording?.startedAt ?? null, actionCount: recording?.actions.length ?? 0 }; }
+  function blockedWhileRecording() {
+    if (!recording) return false;
+    showToast("No disponible mientras grabas", "!");
+    return true;
+  }
   function pushHistory() { history.push(snapshot()); if (history.length > 30) history.shift(); }
   function undo() {
-    const previous = history.pop();
-    if (!previous || playback.running) return;
+    if (playback.running) return;
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    if (recording && previous.rec !== recording.startedAt) { showToast("No se puede deshacer lo anterior a la grabación", "!"); return; }
+    history.pop();
+    if (recording) recording.actions.length = Math.min(recording.actions.length, previous.actionCount);
+    cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
     players = previous.players; drawings = previous.drawings; ball = previous.ball || { ownerId: "h1", x: 38, y: 28 }; renderPlayers(); renderBall(); renderDrawings();
   }
 
@@ -216,7 +245,8 @@
 
   function onPointerDown(event) {
     if (playback.running || gesture || event.button > 0) return;
-    if (event.target.closest("button, .toolbar, .landscape-top-actions")) return;
+    if (event.target.closest("button, input, .toolbar, .landscape-top-actions, .playback-bar")) return;
+    if (playback.play) stopPlayback();
     const playerNode = event.target.closest(".player");
     const start = pointFromEvent(event);
     if ((tool === "select" || tool === "move") && playerNode) {
@@ -298,10 +328,11 @@
   function toggleRecording() { recording ? stopRecording() : startRecording(); }
   function startRecording() {
     if (recording) return;
+    if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return; }
     stopPlayback();
     recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
-    els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false; els.recordingCard.hidden = false;
-    els.playNameInput.value = ""; els.playNameInput.focus(); openMobilePanel(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
+    els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false;
+    closeMobilePanel(); updateWakeLock(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
     showToast("Grabación iniciada", "●");
   }
 
@@ -313,25 +344,59 @@
   function stopRecording() {
     if (!recording) return;
     clearInterval(recordTimer);
-    const name = els.playNameInput.value.trim() || `Jugada ${plays.length + 1}`;
-    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: Date.now() - recording.startedAt, initialPlayers: recording.initialPlayers, initialDrawings: recording.initialDrawings, initialBall: recording.initialBall, actions: recording.actions };
-    plays.unshift(play); persistPlays(); recording = null;
-    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
+    const finished = recording; finished.duration = Date.now() - finished.startedAt;
+    recording = null; resetRecordingUI(); updateWakeLock();
+    if (!finished.actions.length) { showToast("Grabación vacía descartada", "!"); return; }
+    pendingRecording = finished;
+    els.playNameInput.value = ""; els.playNameInput.placeholder = `Jugada ${plays.length + 1}`;
+    els.saveSummary.textContent = `${formatDuration(finished.duration)} · ${actionsLabel(finished.actions.length)}`;
+    els.saveDialog.showModal();
+  }
+
+  function savePendingRecording(event) {
+    event.preventDefault();
+    if (!pendingRecording) { els.saveDialog.close(); return; }
+    const rec = pendingRecording; pendingRecording = null;
+    const name = els.playNameInput.value.trim() || els.playNameInput.placeholder;
+    const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: rec.duration, initialPlayers: rec.initialPlayers, initialDrawings: rec.initialDrawings, initialBall: rec.initialBall, actions: rec.actions };
+    plays.unshift(play); persistPlays(); els.saveDialog.close();
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
     if (cloud?.signedIn) uploadPlayToCloud(play);
   }
 
+  function discardPendingRecording() {
+    const rec = pendingRecording; pendingRecording = null; els.saveDialog.close();
+    if (rec) { players = rec.initialPlayers; drawings = rec.initialDrawings; ball = rec.initialBall; history = []; renderPlayers(); renderBall(); renderDrawings(); }
+    showToast("Grabación descartada", "×");
+  }
+
+  async function updateWakeLock() {
+    const needed = Boolean(recording) || (playback.running && !playback.paused);
+    try {
+      if (needed && !wakeLock && navigator.wakeLock && document.visibilityState === "visible") {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } else if (!needed && wakeLock) { const lock = wakeLock; wakeLock = null; await lock.release(); }
+    } catch { /* la pantalla podrá apagarse; no es crítico */ }
+  }
+
+  function actionsLabel(n) { return `${n} ${n === 1 ? "acción" : "acciones"}`; }
+
+  function resetRecordingUI() {
+    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.clockLabel.textContent = "00:00";
+  }
+
   function formatDuration(ms) { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
-  function persistPlays() { localStorage.setItem(STORAGE_PLAYS, JSON.stringify(plays)); }
+  function persistPlays() { if (sharedMode) return; localStorage.setItem(STORAGE_PLAYS, JSON.stringify(plays)); }
 
   function renderPlays() {
     if (!plays.length) {
-      els.playsList.innerHTML = `<div class="empty-state"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M8 5h8M7 9h10M7 13h6M5 3h14v18H5z"/></svg></span><strong>Aún no hay jugadas</strong><p>Graba movimientos, pases y disparos para volver a reproducirlos aquí.</p></div>`;
+      els.playsList.innerHTML = `<div class="empty-state"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M8 5h8M7 9h10M7 13h6M5 3h14v18H5z"/></svg></span><strong>Aún no hay jugadas</strong><p>${sharedMode ? "Tu entrenador todavía no ha compartido ninguna jugada." : "Graba movimientos, pases y disparos para volver a reproducirlos aquí."}</p></div>`;
       return;
     }
     els.playsList.innerHTML = plays.map(play => `<article class="play-card ${activePlayId === play.id ? "active" : ""}" data-play-id="${play.id}">
       <button class="delete-play" data-action="delete" title="Eliminar jugada" aria-label="Eliminar ${escapeHtml(play.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M8 10v8M12 10v8M16 10v8M6 7l1 14h10l1-14"/></svg></button>
-      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${play.actions.length} acciones</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
+      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${actionsLabel(play.actions.length)}</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
       <div class="card-actions"><button class="play-action primary" data-action="play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg> Reproducir</button><button class="play-action" data-action="load">Cargar</button></div>
     </article>`).join("");
   }
@@ -340,11 +405,14 @@
     const button = event.target.closest("button[data-action]"); if (!button) return;
     const card = button.closest("[data-play-id]"); const play = plays.find(item => item.id === card.dataset.playId); if (!play) return;
     if (button.dataset.action === "delete") deletePlay(play.id);
-    if (button.dataset.action === "load") loadPlay(play);
-    if (button.dataset.action === "play") playSequence(play);
+    if (button.dataset.action === "load" || button.dataset.action === "play") {
+      if (blockedWhileRecording()) return;
+      if (button.dataset.action === "load") loadPlay(play); else playSequence(play);
+    }
   }
 
   function deletePlay(id) {
+    if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return; }
     const play = plays.find(item => item.id === id); if (!play) return;
     if (play.cloudId && cloud?.signedIn && cloud.role !== "admin" && play.createdBy !== cloud.user?.id) {
       showToast("Solo el autor o un administrador puede eliminarla", "!"); return;
@@ -434,6 +502,118 @@
     } else {
       setCloudError(els.cloudSessionError);
     }
+
+    const asPlayer = sharedMode && !signedIn;
+    if (asPlayer) {
+      els.cloudSyncBadge.className = `sync-badge ${sharedMeta.offline ? "syncing" : "online"}`;
+      els.cloudSyncBadge.textContent = sharedMeta.offline ? "SIN CONEXIÓN · COPIA GUARDADA" : "JUGADOR · SOLO LECTURA";
+      els.cloudAccountLabel.textContent = "Entrenador";
+      els.mobileCloudLabel.textContent = "Acceso de entrenador";
+      setStorageStatus(`Biblioteca de ${sharedMeta.team || "tu equipo"} · solo lectura`);
+    }
+    els.sharedModePanel.hidden = !asPlayer;
+    updateShareUI();
+  }
+
+  function shareUrl(token) { return `${location.origin}${location.pathname.replace(/index\.html$/, "")}?lib=${token}`; }
+
+  function updateShareUI() {
+    const signedIn = Boolean(cloud?.signedIn);
+    els.shareCard.hidden = !signedIn;
+    if (!signedIn) return;
+    const admin = cloud.role === "admin"; const supported = cloud.team && "share_token" in cloud.team; const token = cloud.team?.share_token;
+    els.shareActive.hidden = !token; els.shareEnableBtn.hidden = Boolean(token) || !admin; els.shareDisableBtn.hidden = !token || !admin;
+    els.shareEnableBtn.disabled = !supported; els.shareNativeBtn.hidden = !navigator.share;
+    els.shareLinkInput.value = token ? shareUrl(token) : "";
+    els.shareHelp.textContent = !supported ? "Falta activar esta función en Supabase: ejecuta supabase/share-link.sql en el SQL Editor."
+      : token ? "Quien tenga este enlace puede ver y reproducir las jugadas, sin cuenta y sin poder modificarlas."
+      : admin ? "Crea un enlace para que los jugadores vean y reproduzcan las jugadas sin necesidad de cuenta."
+      : "Solo un administrador puede crear el enlace para jugadores.";
+  }
+
+  async function enableShareLink() {
+    els.shareEnableBtn.disabled = true; setCloudError(els.shareError);
+    try { await cloud.setShareToken(crypto.randomUUID()); showToast("Enlace para jugadores activado", "🔗"); }
+    catch (error) { setCloudError(els.shareError, friendlyCloudError(error)); }
+    finally { updateShareUI(); }
+  }
+
+  async function disableShareLink() {
+    if (!confirm("Los jugadores dejarán de ver las jugadas con el enlace actual. ¿Desactivarlo?")) return;
+    els.shareDisableBtn.disabled = true; setCloudError(els.shareError);
+    try { await cloud.setShareToken(null); showToast("Enlace desactivado", "×"); }
+    catch (error) { setCloudError(els.shareError, friendlyCloudError(error)); }
+    finally { els.shareDisableBtn.disabled = false; updateShareUI(); }
+  }
+
+  async function copyShareLink() {
+    const link = els.shareLinkInput.value; if (!link) return;
+    try { await navigator.clipboard.writeText(link); }
+    catch { els.shareLinkInput.select(); document.execCommand?.("copy"); }
+    showToast("Enlace copiado", "🔗");
+  }
+
+  async function nativeShareLink() {
+    const link = els.shareLinkInput.value; if (!link) return;
+    try { await navigator.share({ title: `Jugadas de ${cloud.team?.name || "RinkLab"}`, text: "Jugadas del equipo en RinkLab", url: link }); }
+    catch { /* el usuario canceló */ }
+  }
+
+  // ----- Modo jugador (enlace de solo lectura) -----
+  function sharedToken() { const token = localStorage.getItem(SHARED_TOKEN_KEY); return UUID_RE.test(token || "") ? token : null; }
+
+  function captureShareParam() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("lib")) return null;
+    const token = params.get("lib");
+    window.history.replaceState(null, "", location.pathname + location.hash);
+    return UUID_RE.test(token || "") ? token : null;
+  }
+
+  function applySharedLibrary(lib) {
+    if (!sharedMode) sharedBackup = plays;
+    sharedMode = true; sharedMeta.team = lib.team || "";
+    plays = (Array.isArray(lib.plays) ? lib.plays : []).map(row => ({ ...fromCloudRow(row), readOnly: true }));
+    if (!plays.some(play => play.id === activePlayId)) activePlayId = null;
+    document.body.classList.add("shared-mode"); renderPlays(); updateCloudUI();
+  }
+
+  function exitSharedMode() {
+    if (!sharedMode) return;
+    plays = sharedBackup || []; sharedBackup = null; sharedMode = false; activePlayId = null;
+    document.body.classList.remove("shared-mode"); renderPlays(); updateCloudUI();
+  }
+
+  function forgetSharedLink() { localStorage.removeItem(SHARED_TOKEN_KEY); localStorage.removeItem(SHARED_CACHE_KEY); }
+
+  async function refreshSharedLibrary({ announce = false } = {}) {
+    const token = sharedToken();
+    if (!token || cloud?.signedIn || !cloud?.enabled) return false;
+    let library = null; sharedMeta.offline = false;
+    try {
+      library = await cloud.getSharedLibrary(token);
+      if (!library) { forgetSharedLink(); exitSharedMode(); showToast("El enlace ya no es válido. Pide uno nuevo a tu entrenador.", "!"); return false; }
+      localStorage.setItem(SHARED_CACHE_KEY, JSON.stringify({ token, library }));
+    } catch {
+      const cached = safeParse(localStorage.getItem(SHARED_CACHE_KEY), null);
+      if (cached?.token === token && cached.library) { library = cached.library; sharedMeta.offline = true; }
+      else { showToast("No se pudo cargar la biblioteca. Comprueba la conexión.", "!"); return false; }
+    }
+    sharedFetchedAt = Date.now(); applySharedLibrary(library);
+    if (announce) showToast(sharedMeta.offline ? "Sin conexión: mostrando la última copia guardada" : `Biblioteca de ${library.team || "tu equipo"} cargada`, sharedMeta.offline ? "!" : "☁");
+    return true;
+  }
+
+  function leaveSharedMode() {
+    forgetSharedLink(); exitSharedMode(); els.cloudDialog.close(); showToast("Has salido del modo jugador");
+  }
+
+  async function initializeApp() {
+    const linkToken = captureShareParam();
+    await initializeCloud();
+    if (cloud?.signedIn) { if (linkToken) showToast("Ya tienes sesión de entrenador: ves la biblioteca completa", "☁"); return; }
+    if (linkToken) localStorage.setItem(SHARED_TOKEN_KEY, linkToken);
+    if (sharedToken()) await refreshSharedLibrary({ announce: Boolean(linkToken) });
   }
 
   async function uploadPlayToCloud(play) {
@@ -499,6 +679,7 @@
     setCloudError(els.cloudLoginError); els.cloudLoginBtn.disabled = true; els.cloudLoginBtn.textContent = "Conectando…";
     try {
       await cloud.signIn(els.cloudEmailInput.value.trim(), els.cloudPasswordInput.value);
+      forgetSharedLink(); exitSharedMode();
       els.cloudPasswordInput.value = ""; updateCloudUI("syncing");
       await syncCloudLibrary({ announce: true });
     } catch (error) {
@@ -530,49 +711,120 @@
     stopPlayback(); activePlayId = play.id; players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); ball = clone(play.initialBall || { ownerId: "h1", x: 38, y: 28 }); renderPlayers(); renderBall(); renderDrawings(); renderPlays(); closeMobilePanel(); showToast(`“${play.name}” cargada`);
   }
 
-  function playSequence(play) {
-    stopPlayback(); loadPlay(play); playback.running = true;
-    const start = performance.now();
-    play.actions.forEach(action => {
-      const timer = setTimeout(() => {
-        if (!playback.running) return;
-        if (action.type === "move") animateMove(action);
-        else if (action.type === "possession") setBallOwner(action.playerId);
-        else { drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings(); animateBallPath(clone(action.points), action.duration, action.type === "pass" ? action.targetId : null); }
-      }, Math.max(0, action.at));
-      playback.timers.push(timer);
-    });
-    const finalTimer = setTimeout(() => { playback.running = false; els.clockLabel.textContent = formatDuration(play.duration); showToast(`Reproducción de “${play.name}” finalizada`); }, play.duration + 700);
-    playback.timers.push(finalTimer);
-    const tick = () => {
-      if (!playback.running) return;
-      els.clockLabel.textContent = formatDuration(performance.now() - start);
-      playback.frames.push(requestAnimationFrame(tick));
+  const SPEEDS = [0.5, 1, 2];
+  let playbackSpeed = 1;
+  const newPlayback = () => ({ running: false, paused: false, play: null, time: 0, next: 0, tweens: [], raf: null, last: 0 });
+  let playback = newPlayback();
+
+  function moveTween(action) {
+    const player = players.find(p => p.id === action.playerId); const node = $(`.player[data-id="${action.playerId}"]`); if (!player || !node) return null;
+    const points = action.points; const trail = action.trail ? { type: "move", points: [points[0]] } : null; if (trail) drawings.push(trail);
+    return {
+      start: action.at, duration: Math.max(300, action.duration),
+      update(progress) {
+        const { point, segment } = pointAlong(points, progress); const pos = percentFromPoint(point);
+        player.x = pos.x; player.y = pos.y; node.style.setProperty("--x", pos.x); node.style.setProperty("--y", pos.y);
+        if (ball.ownerId === player.id) renderBall();
+        if (trail) { trail.points = progress >= 1 ? clone(points) : points.slice(0, segment + 1).concat(point); renderDrawings(); }
+      },
+      finish() {}
     };
-    tick(); closeMobilePanel();
   }
 
-  function animateMove(action) {
-    const player = players.find(p => p.id === action.playerId); const node = $(`.player[data-id="${action.playerId}"]`); if (!player || !node) return;
-    const points = action.points; const segments = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y)); const total = segments.reduce((sum, n) => sum + n, 0) || 1;
-    const started = performance.now(); const trail = action.trail ? { type: "move", points: [points[0]] } : null; if (trail) drawings.push(trail);
-    const frame = now => {
-      if (!playback.running) return;
-      const progress = clamp((now - started) / Math.max(300, action.duration), 0, 1); const target = total * progress; let passed = 0; let point = points[points.length - 1]; let segmentIndex = segments.length - 1;
-      for (let i = 0; i < segments.length; i++) { if (passed + segments[i] >= target) { const t = (target - passed) / (segments[i] || 1); point = { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t }; segmentIndex = i; break; } passed += segments[i]; }
-      const pos = percentFromPoint(point); player.x = pos.x; player.y = pos.y; node.style.setProperty("--x", pos.x); node.style.setProperty("--y", pos.y);
-      if (ball.ownerId === player.id) renderBall();
-      if (trail) { trail.points = points.slice(0, segmentIndex + 1).concat(point); renderDrawings(); }
-      if (progress < 1) playback.frames.push(requestAnimationFrame(frame)); else if (trail) { trail.points = clone(points); renderDrawings(); }
-    };
-    playback.frames.push(requestAnimationFrame(frame));
+  function startAction(action) {
+    if (action.type === "move") { const tween = moveTween(action); if (tween) playback.tweens.push(tween); }
+    else if (action.type === "possession") setBallOwner(action.playerId);
+    else {
+      drawings.push({ type: action.type, points: clone(action.points) }); renderDrawings();
+      const tween = ballTween(clone(action.points), action.duration, action.type === "pass" ? action.targetId : null);
+      tween.start = action.at; playback.tweens.push(tween);
+    }
+  }
+
+  function advanceTo(time) {
+    const actions = playback.play.actions;
+    playback.time = time;
+    while (playback.next < actions.length && actions[playback.next].at <= time) startAction(actions[playback.next++]);
+    playback.tweens = playback.tweens.filter(tween => {
+      const progress = clamp((time - tween.start) / tween.duration, 0, 1); tween.update(progress);
+      if (progress >= 1) { tween.finish(); return false; }
+      return true;
+    });
+  }
+
+  function resetPlaybackBoard(play) {
+    cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    players = clone(play.initialPlayers); drawings = clone(play.initialDrawings || []); ball = clone(play.initialBall || { ownerId: "h1", x: 38, y: 28 });
+    playback.time = 0; playback.next = 0; playback.tweens = [];
+    renderPlayers(); renderBall(); renderDrawings();
+  }
+
+  function updatePlaybackUI() {
+    const ended = !playback.running;
+    els.pbToggle.textContent = ended ? "↺" : playback.paused ? "▶" : "❚❚";
+    els.pbToggle.setAttribute("aria-label", ended ? "Repetir jugada" : playback.paused ? "Reanudar" : "Pausar");
+    els.pbSpeed.textContent = `${playbackSpeed}×`;
+    const total = Math.max(1, playback.play?.duration || 1);
+    els.pbSeek.max = String(total); els.pbSeek.value = String(Math.min(total, playback.time));
+    els.clockLabel.textContent = formatDuration(playback.time);
+  }
+
+  function playbackTick(now) {
+    if (!playback.running || playback.paused) return;
+    const dt = Math.min(now - playback.last, 100); playback.last = now;
+    advanceTo(playback.time + dt * playbackSpeed);
+    const finished = playback.time >= playback.play.duration && playback.next >= playback.play.actions.length && !playback.tweens.length;
+    if (finished) { playback.running = false; playback.raf = null; updatePlaybackUI(); updateWakeLock(); return; }
+    updatePlaybackUI();
+    playback.raf = requestAnimationFrame(playbackTick);
+  }
+
+  function resumePlayback() {
+    if (!playback.play) return;
+    if (!playback.running) { resetPlaybackBoard(playback.play); playback.running = true; }
+    playback.paused = false; playback.last = performance.now();
+    cancelAnimationFrame(playback.raf); playback.raf = requestAnimationFrame(playbackTick); updatePlaybackUI(); updateWakeLock();
+  }
+
+  function pausePlayback() {
+    if (!playback.running) return;
+    playback.paused = true; cancelAnimationFrame(playback.raf); playback.raf = null; updatePlaybackUI(); updateWakeLock();
+  }
+
+  function seekPlayback(time) {
+    if (!playback.play) return;
+    pausePlayback();
+    const target = clamp(time, 0, playback.play.duration);
+    resetPlaybackBoard(playback.play); playback.running = true; playback.paused = true;
+    for (let t = 0; t < target; t += 100) advanceTo(t);
+    advanceTo(target); updatePlaybackUI();
+  }
+
+  function togglePlayback() {
+    if (!playback.play) return;
+    if (!playback.running || playback.paused) resumePlayback(); else pausePlayback();
+  }
+
+  function restartPlayback() { if (playback.play) { seekPlayback(0); resumePlayback(); } }
+
+  function cyclePlaybackSpeed() { playbackSpeed = SPEEDS[(SPEEDS.indexOf(playbackSpeed) + 1) % SPEEDS.length]; updatePlaybackUI(); }
+
+  function playSequence(play) {
+    if (blockedWhileRecording()) return;
+    stopPlayback();
+    activePlayId = play.id; playback.play = play; resetPlaybackBoard(play); renderPlays(); closeMobilePanel();
+    els.playbackBar.hidden = false; resumePlayback();
   }
 
   function stopPlayback() {
-    playback.running = false; playback.timers.forEach(clearTimeout); playback.frames.forEach(cancelAnimationFrame); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling"); $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving")); playback = { running: false, timers: [], frames: [] }; els.clockLabel.textContent = "00:00";
+    cancelAnimationFrame(playback.raf); cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
+    playback = newPlayback(); els.playbackBar.hidden = true; els.clockLabel.textContent = "00:00"; updateWakeLock();
   }
 
   function resetBoard() {
+    if (blockedWhileRecording()) return;
     stopPlayback(); pushHistory();
     players = clone(initialPlayers).map(p => ({ ...p, ...(p.side === "home" ? team.roster?.[p.id] : {}) })); drawings = []; ball = { ownerId: "h1", x: 38, y: 28 }; activePlayId = null; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); showToast("Pizarra restablecida", "↺");
   }
@@ -705,6 +957,7 @@
   function openMobilePanel() {
     if (matchMedia("(max-width: 1180px)").matches || isLandscapeBoardMode()) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); }
     if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 30_000)) syncCloudLibrary();
+    if (sharedMode && Date.now() - sharedFetchedAt > 30_000) refreshSharedLibrary();
   }
   function closeMobilePanel() { els.playsPanel.classList.remove("open"); els.panelScrim.classList.remove("open"); }
 
@@ -712,11 +965,19 @@
     setTool(button.dataset.tool);
     if (isLandscapeBoardMode() && !toolbarPinned) setTimeout(() => setToolbarCollapsed(true), 180);
   }));
+  els.pbToggle.addEventListener("click", togglePlayback); els.pbRestart.addEventListener("click", restartPlayback); els.pbSpeed.addEventListener("click", cyclePlaybackSpeed); els.pbClose.addEventListener("click", stopPlayback);
+  els.pbSeek.addEventListener("input", () => seekPlayback(Number(els.pbSeek.value)));
+  els.saveForm.addEventListener("submit", savePendingRecording); els.discardPlayBtn.addEventListener("click", discardPendingRecording);
+  els.saveDialog.addEventListener("cancel", event => event.preventDefault());
+  if (sessionStorage.getItem("rinklab-rotate-hint") === "closed") els.rotateHint.hidden = true;
+  els.rotateHintClose.addEventListener("click", () => { els.rotateHint.hidden = true; sessionStorage.setItem("rinklab-rotate-hint", "closed"); });
+  document.addEventListener("visibilitychange", updateWakeLock);
   els.rink.addEventListener("pointerdown", onPointerDown); els.rink.addEventListener("pointermove", onPointerMove); els.rink.addEventListener("pointerup", onPointerUp); els.rink.addEventListener("pointercancel", onPointerUp);
   els.recordBtn.addEventListener("click", toggleRecording); $("#newPlayBtn").addEventListener("click", startRecording); $("#resetBtn").addEventListener("click", resetBoard); $("#undoBtn").addEventListener("click", undo);
-  $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length) return; pushHistory(); drawings = []; renderDrawings(); });
+  $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length || blockedWhileRecording()) return; pushHistory(); drawings = []; renderDrawings(); });
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
+  els.shareEnableBtn.addEventListener("click", enableShareLink); els.shareDisableBtn.addEventListener("click", disableShareLink); els.shareCopyBtn.addEventListener("click", copyShareLink); els.shareNativeBtn.addEventListener("click", nativeShareLink); els.exitSharedBtn.addEventListener("click", leaveSharedMode);
   els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
   $("#closeCloudDialogBtn").addEventListener("click", () => els.cloudDialog.close()); $("#cloudLogoutBtn").addEventListener("click", logoutCloud);
   els.cloudSyncBtn.addEventListener("click", () => { els.cloudSyncBtn.disabled = true; syncCloudLibrary({ announce: true }); });
@@ -728,16 +989,17 @@
   els.rosterEditor.addEventListener("input", event => { const row = event.target.closest(".roster-row"); if (row && event.target.classList.contains("number-input")) $(".roster-preview", row).textContent = event.target.value || "–"; });
   document.addEventListener("keydown", event => {
     if (event.target.matches("input")) return;
+    if (event.key === " " && playback.play && !event.target.closest("button")) { event.preventDefault(); togglePlayback(); return; }
     if (["1", "2", "3", "4"].includes(event.key)) setTool({ 1: "select", 2: "move", 3: "pass", 4: "shot" }[event.key]);
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); }
     if (event.key === "Escape") { stopPlayback(); closeMobilePanel(); if (els.cloudDialog.open) els.cloudDialog.close(); }
   });
-  window.addEventListener("beforeunload", event => { if (recording) { event.preventDefault(); event.returnValue = ""; } });
+  window.addEventListener("beforeunload", event => { if (recording || pendingRecording) { event.preventDefault(); event.returnValue = ""; } });
   (landscapeMedia.addEventListener ? landscapeMedia.addEventListener("change", syncLandscapeMode) : landscapeMedia.addListener(syncLandscapeMode));
   window.addEventListener("resize", () => { if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink); });
-  window.addEventListener("focus", () => { if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });
+  window.addEventListener("focus", () => { if (sharedMode && Date.now() - sharedFetchedAt > 60_000) refreshSharedLibrary(); if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });
   els.rink.addEventListener("contextmenu", event => event.preventDefault());
 
   syncLandscapeMode();
-  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); initializeCloud(); setTimeout(() => setTool("select"), 350);
+  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); initializeApp(); setTimeout(() => setTool("select"), 350);
 })();

@@ -135,7 +135,14 @@
     async loadMembership() {
       const userId = this.session?.user?.id;
       if (!userId) throw new Error("No se pudo identificar al usuario.");
-      const rows = await this.dataRequest(`/team_members?select=team_id,role,teams(id,name,slug)&user_id=eq.${encodeURIComponent(userId)}&limit=1`);
+      const query = columns => `/team_members?select=team_id,role,teams(${columns})&user_id=eq.${encodeURIComponent(userId)}&limit=1`;
+      let rows;
+      try { rows = await this.dataRequest(query("id,name,slug,share_token")); }
+      catch (error) {
+        // Si aún no se ha ejecutado supabase/share-link.sql la columna no existe: seguimos sin la función de enlace.
+        if (error.status !== 400) throw error;
+        rows = await this.dataRequest(query("id,name,slug"));
+      }
       const membership = rows?.[0];
       if (!membership?.teams) throw new Error("Tu usuario todavía no pertenece al equipo HCCocentainta.");
       this.team = membership.teams; this.role = membership.role;
@@ -159,6 +166,24 @@
       };
       const rows = await this.dataRequest("/plays", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(body) });
       return rows?.[0];
+    }
+
+    // Lectura pública por token (sin sesión). Devuelve null si el token no existe o fue desactivado.
+    async getSharedLibrary(token) {
+      const response = await fetch(`${this.url}/rest/v1/rpc/get_shared_library`, {
+        method: "POST",
+        headers: { ...this.authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ p_token: token })
+      });
+      return this.parseResponse(response);
+    }
+
+    async setShareToken(token) {
+      if (!this.team) await this.loadMembership();
+      const rows = await this.dataRequest(`/teams?id=eq.${encodeURIComponent(this.team.id)}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ share_token: token }) });
+      if (!rows?.length) throw new Error("Solo un administrador puede gestionar el enlace para jugadores.");
+      this.team.share_token = rows[0].share_token;
+      return this.team.share_token;
     }
 
     async deletePlay(playId) {
