@@ -42,4 +42,8 @@ La aplicación mantiene además una copia local para que sea posible seguir trab
 - **Editor**: crea jugadas y elimina las que ha creado.
 - **Solo lectura**: consulta y reproduce la biblioteca, pero sus nuevas grabaciones permanecen locales.
 
+### Enlace para jugadores (sin cuenta)
+
+Un **administrador** puede crear desde **Conectar → Enlace para jugadores** un enlace que se comparte por WhatsApp. Quien lo abra entra en *modo jugador*: ve y reproduce todas las jugadas del equipo, sin cuenta y sin poder grabar, borrar ni modificar nada. La biblioteca se guarda en el dispositivo y sigue disponible sin conexión; al abrir la app con red se actualiza sola. Si el administrador desactiva el enlace, deja de funcionar al instante y puede crear uno nuevo. Requiere ejecutar `supabase/share-link.sql` una vez.
+
 La configuración inicial y el SQL de la base de datos están documentados en [`supabase/README.md`](supabase/README.md). La web solo contiene la clave pública de Supabase; nunca debe añadirse al repositorio una clave secreta.

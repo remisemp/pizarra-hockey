@@ -314,3 +314,16 @@ body.landscape-board-mode { overflow: hidden; overscroll-behavior: none; backgro
   .panel-footer .mobile-cloud-button, .panel-footer .mobile-edit-team { height: 40px; margin-top: 0; font-size: 10px; }
   .panel-footer p { display: none; }
 }
+
+/* Modo jugador (solo lectura) y enlace para jugadores */
+.shared-mode #recordBtn, .shared-mode .new-play-button, .shared-mode .delete-play, .shared-mode #editTeamBtn, .shared-mode .mobile-edit-team, .shared-mode #resetBtn { display: none !important; }
+.shared-mode .landscape-top-actions .record-button { display: none !important; }
+.shared-mode-card, .share-card { margin-top: 18px; padding: 14px; border: 1px solid rgba(201,241,92,.22); border-radius: 12px; background: rgba(201,241,92,.045); display: grid; gap: 10px; }
+.shared-mode-card strong, .share-card strong { font-size: 12px; }
+.shared-mode-card p, .share-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.share-card { margin-top: 10px; }
+.share-card[hidden], .shared-mode-card[hidden], .share-card [hidden] { display: none !important; }
+.share-card input { width: 100%; height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: #0f1412; color: #dfe6e1; font-size: 12px; outline: none; }
+.share-actions { display: flex; gap: 8px; margin-top: 8px; }.share-actions button { flex: 1; }
+.share-card .save-button:disabled { opacity: .5; }
+.cloud-login[hidden], .cloud-session[hidden] { display: none !important; }

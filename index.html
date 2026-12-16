@@ -203,6 +203,12 @@
         <button class="dialog-close" id="closeCloudDialogBtn" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
 
+      <section class="shared-mode-card" id="sharedModePanel" hidden>
+        <strong>Modo jugador · solo lectura</strong>
+        <p>Estás viendo las jugadas compartidas por tu entrenador. Puedes reproducirlas, pero no modificarlas. Si eres entrenador, inicia sesión abajo.</p>
+        <button class="cancel-button" id="exitSharedBtn" type="button">Salir del modo jugador</button>
+      </section>
+
       <form class="cloud-login" id="cloudLoginForm">
         <label>Correo electrónico<input id="cloudEmailInput" type="email" autocomplete="email" required placeholder="entrenador@club.com"></label>
         <label>Contraseña<input id="cloudPasswordInput" type="password" autocomplete="current-password" minlength="6" required placeholder="••••••••"></label>
@@ -218,6 +224,17 @@
           <i class="online-dot"></i>
         </div>
         <div class="cloud-stats"><div><span>Jugadas compartidas</span><strong id="cloudPlayCount">0</strong></div><div><span>Última sincronización</span><strong id="cloudLastSync">—</strong></div></div>
+        <div class="share-card" id="shareCard" hidden>
+          <strong>Enlace para jugadores</strong>
+          <p id="shareHelp"></p>
+          <div id="shareActive" hidden>
+            <input id="shareLinkInput" type="text" readonly aria-label="Enlace para jugadores" onfocus="this.select()">
+            <div class="share-actions"><button class="save-button" id="shareCopyBtn" type="button">Copiar enlace</button><button class="cancel-button" id="shareNativeBtn" type="button">Compartir…</button></div>
+          </div>
+          <button class="save-button" id="shareEnableBtn" type="button">Crear enlace para jugadores</button>
+          <button class="cancel-button" id="shareDisableBtn" type="button">Desactivar enlace</button>
+          <p class="cloud-error" id="shareError" role="alert" hidden></p>
+        </div>
         <p class="cloud-error" id="cloudSessionError" role="alert" hidden></p>
         <div class="dialog-actions cloud-actions"><button class="cancel-button" id="cloudLogoutBtn" type="button">Cerrar sesión</button><button class="save-button" id="cloudSyncBtn" type="button">Sincronizar ahora</button></div>
       </section>

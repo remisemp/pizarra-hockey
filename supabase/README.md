@@ -52,3 +52,9 @@ Desde **Connect** o **Settings → API Keys**, copia únicamente:
 
 No compartas la contraseña de la base de datos ni ninguna clave `sb_secret_...`.
 
+
+## 5. Enlace de solo lectura para jugadores (opcional)
+
+Ejecuta en **SQL Editor** el contenido completo de `share-link.sql` (después de `setup.sql`; se puede repetir sin problema). Añade `teams.share_token` y la función `get_shared_library(token)`, el único acceso que tienen los usuarios anónimos: no pueden leer las tablas directamente, solo recibir las jugadas si presentan un token válido. Solo los administradores pueden crear o desactivar el token (política `admins update team`).
+
+Después, un administrador genera el enlace desde la app en **Conectar → Enlace para jugadores**.

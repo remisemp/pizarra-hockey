@@ -4,6 +4,9 @@
   const STORAGE_PLAYS = "rinklab-plays-v1";
   const STORAGE_TEAM = "rinklab-team-v1";
   const STORAGE_CLOUD_DELETES = "rinklab-cloud-deletes-v1";
+  const SHARED_TOKEN_KEY = "rinklab-shared-token-v1";
+  const SHARED_CACHE_KEY = "rinklab-shared-library-v1";
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const VIEW = { width: 1200, height: 680 };
 
   const initialPlayers = [
@@ -30,6 +33,7 @@
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
     recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), playNameInput: $("#playNameInput"), saveDialog: $("#saveDialog"), saveForm: $("#saveForm"), saveSummary: $("#saveSummary"), discardPlayBtn: $("#discardPlayBtn"), rotateHint: $("#rotateHint"), rotateHintClose: $("#rotateHintClose"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
+    sharedModePanel: $("#sharedModePanel"), exitSharedBtn: $("#exitSharedBtn"), shareCard: $("#shareCard"), shareHelp: $("#shareHelp"), shareActive: $("#shareActive"), shareLinkInput: $("#shareLinkInput"), shareCopyBtn: $("#shareCopyBtn"), shareNativeBtn: $("#shareNativeBtn"), shareEnableBtn: $("#shareEnableBtn"), shareDisableBtn: $("#shareDisableBtn"), shareError: $("#shareError"),
     toast: $("#toast"), playbackBar: $("#playbackBar"), pbToggle: $("#pbToggle"), pbRestart: $("#pbRestart"), pbSeek: $("#pbSeek"), pbSpeed: $("#pbSpeed"), pbClose: $("#pbClose"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
     toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
     cloudDialog: $("#cloudDialog"), cloudAccountBtn: $("#cloudAccountBtn"), cloudAccountLabel: $("#cloudAccountLabel"), cloudStatusDot: $("#cloudStatusDot"),
@@ -57,6 +61,10 @@
   let gesture = null;
   let recording = null;
   let pendingRecording = null;
+  let sharedMode = false;
+  let sharedBackup = null;
+  let sharedFetchedAt = 0;
+  const sharedMeta = { team: "", offline: false };
   let wakeLock = null;
   let recordTimer = null;
   let plays = safeParse(localStorage.getItem(STORAGE_PLAYS), []);
@@ -320,6 +328,7 @@
   function toggleRecording() { recording ? stopRecording() : startRecording(); }
   function startRecording() {
     if (recording) return;
+    if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return; }
     stopPlayback();
     recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
     els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false;
@@ -378,11 +387,11 @@
   }
 
   function formatDuration(ms) { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
-  function persistPlays() { localStorage.setItem(STORAGE_PLAYS, JSON.stringify(plays)); }
+  function persistPlays() { if (sharedMode) return; localStorage.setItem(STORAGE_PLAYS, JSON.stringify(plays)); }
 
   function renderPlays() {
     if (!plays.length) {
-      els.playsList.innerHTML = `<div class="empty-state"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M8 5h8M7 9h10M7 13h6M5 3h14v18H5z"/></svg></span><strong>Aún no hay jugadas</strong><p>Graba movimientos, pases y disparos para volver a reproducirlos aquí.</p></div>`;
+      els.playsList.innerHTML = `<div class="empty-state"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M8 5h8M7 9h10M7 13h6M5 3h14v18H5z"/></svg></span><strong>Aún no hay jugadas</strong><p>${sharedMode ? "Tu entrenador todavía no ha compartido ninguna jugada." : "Graba movimientos, pases y disparos para volver a reproducirlos aquí."}</p></div>`;
       return;
     }
     els.playsList.innerHTML = plays.map(play => `<article class="play-card ${activePlayId === play.id ? "active" : ""}" data-play-id="${play.id}">
@@ -403,6 +412,7 @@
   }
 
   function deletePlay(id) {
+    if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return; }
     const play = plays.find(item => item.id === id); if (!play) return;
     if (play.cloudId && cloud?.signedIn && cloud.role !== "admin" && play.createdBy !== cloud.user?.id) {
       showToast("Solo el autor o un administrador puede eliminarla", "!"); return;
@@ -492,6 +502,118 @@
     } else {
       setCloudError(els.cloudSessionError);
     }
+
+    const asPlayer = sharedMode && !signedIn;
+    if (asPlayer) {
+      els.cloudSyncBadge.className = `sync-badge ${sharedMeta.offline ? "syncing" : "online"}`;
+      els.cloudSyncBadge.textContent = sharedMeta.offline ? "SIN CONEXIÓN · COPIA GUARDADA" : "JUGADOR · SOLO LECTURA";
+      els.cloudAccountLabel.textContent = "Entrenador";
+      els.mobileCloudLabel.textContent = "Acceso de entrenador";
+      setStorageStatus(`Biblioteca de ${sharedMeta.team || "tu equipo"} · solo lectura`);
+    }
+    els.sharedModePanel.hidden = !asPlayer;
+    updateShareUI();
+  }
+
+  function shareUrl(token) { return `${location.origin}${location.pathname.replace(/index\.html$/, "")}?lib=${token}`; }
+
+  function updateShareUI() {
+    const signedIn = Boolean(cloud?.signedIn);
+    els.shareCard.hidden = !signedIn;
+    if (!signedIn) return;
+    const admin = cloud.role === "admin"; const supported = cloud.team && "share_token" in cloud.team; const token = cloud.team?.share_token;
+    els.shareActive.hidden = !token; els.shareEnableBtn.hidden = Boolean(token) || !admin; els.shareDisableBtn.hidden = !token || !admin;
+    els.shareEnableBtn.disabled = !supported; els.shareNativeBtn.hidden = !navigator.share;
+    els.shareLinkInput.value = token ? shareUrl(token) : "";
+    els.shareHelp.textContent = !supported ? "Falta activar esta función en Supabase: ejecuta supabase/share-link.sql en el SQL Editor."
+      : token ? "Quien tenga este enlace puede ver y reproducir las jugadas, sin cuenta y sin poder modificarlas."
+      : admin ? "Crea un enlace para que los jugadores vean y reproduzcan las jugadas sin necesidad de cuenta."
+      : "Solo un administrador puede crear el enlace para jugadores.";
+  }
+
+  async function enableShareLink() {
+    els.shareEnableBtn.disabled = true; setCloudError(els.shareError);
+    try { await cloud.setShareToken(crypto.randomUUID()); showToast("Enlace para jugadores activado", "🔗"); }
+    catch (error) { setCloudError(els.shareError, friendlyCloudError(error)); }
+    finally { updateShareUI(); }
+  }
+
+  async function disableShareLink() {
+    if (!confirm("Los jugadores dejarán de ver las jugadas con el enlace actual. ¿Desactivarlo?")) return;
+    els.shareDisableBtn.disabled = true; setCloudError(els.shareError);
+    try { await cloud.setShareToken(null); showToast("Enlace desactivado", "×"); }
+    catch (error) { setCloudError(els.shareError, friendlyCloudError(error)); }
+    finally { els.shareDisableBtn.disabled = false; updateShareUI(); }
+  }
+
+  async function copyShareLink() {
+    const link = els.shareLinkInput.value; if (!link) return;
+    try { await navigator.clipboard.writeText(link); }
+    catch { els.shareLinkInput.select(); document.execCommand?.("copy"); }
+    showToast("Enlace copiado", "🔗");
+  }
+
+  async function nativeShareLink() {
+    const link = els.shareLinkInput.value; if (!link) return;
+    try { await navigator.share({ title: `Jugadas de ${cloud.team?.name || "RinkLab"}`, text: "Jugadas del equipo en RinkLab", url: link }); }
+    catch { /* el usuario canceló */ }
+  }
+
+  // ----- Modo jugador (enlace de solo lectura) -----
+  function sharedToken() { const token = localStorage.getItem(SHARED_TOKEN_KEY); return UUID_RE.test(token || "") ? token : null; }
+
+  function captureShareParam() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("lib")) return null;
+    const token = params.get("lib");
+    window.history.replaceState(null, "", location.pathname + location.hash);
+    return UUID_RE.test(token || "") ? token : null;
+  }
+
+  function applySharedLibrary(lib) {
+    if (!sharedMode) sharedBackup = plays;
+    sharedMode = true; sharedMeta.team = lib.team || "";
+    plays = (Array.isArray(lib.plays) ? lib.plays : []).map(row => ({ ...fromCloudRow(row), readOnly: true }));
+    if (!plays.some(play => play.id === activePlayId)) activePlayId = null;
+    document.body.classList.add("shared-mode"); renderPlays(); updateCloudUI();
+  }
+
+  function exitSharedMode() {
+    if (!sharedMode) return;
+    plays = sharedBackup || []; sharedBackup = null; sharedMode = false; activePlayId = null;
+    document.body.classList.remove("shared-mode"); renderPlays(); updateCloudUI();
+  }
+
+  function forgetSharedLink() { localStorage.removeItem(SHARED_TOKEN_KEY); localStorage.removeItem(SHARED_CACHE_KEY); }
+
+  async function refreshSharedLibrary({ announce = false } = {}) {
+    const token = sharedToken();
+    if (!token || cloud?.signedIn || !cloud?.enabled) return false;
+    let library = null; sharedMeta.offline = false;
+    try {
+      library = await cloud.getSharedLibrary(token);
+      if (!library) { forgetSharedLink(); exitSharedMode(); showToast("El enlace ya no es válido. Pide uno nuevo a tu entrenador.", "!"); return false; }
+      localStorage.setItem(SHARED_CACHE_KEY, JSON.stringify({ token, library }));
+    } catch {
+      const cached = safeParse(localStorage.getItem(SHARED_CACHE_KEY), null);
+      if (cached?.token === token && cached.library) { library = cached.library; sharedMeta.offline = true; }
+      else { showToast("No se pudo cargar la biblioteca. Comprueba la conexión.", "!"); return false; }
+    }
+    sharedFetchedAt = Date.now(); applySharedLibrary(library);
+    if (announce) showToast(sharedMeta.offline ? "Sin conexión: mostrando la última copia guardada" : `Biblioteca de ${library.team || "tu equipo"} cargada`, sharedMeta.offline ? "!" : "☁");
+    return true;
+  }
+
+  function leaveSharedMode() {
+    forgetSharedLink(); exitSharedMode(); els.cloudDialog.close(); showToast("Has salido del modo jugador");
+  }
+
+  async function initializeApp() {
+    const linkToken = captureShareParam();
+    await initializeCloud();
+    if (cloud?.signedIn) { if (linkToken) showToast("Ya tienes sesión de entrenador: ves la biblioteca completa", "☁"); return; }
+    if (linkToken) localStorage.setItem(SHARED_TOKEN_KEY, linkToken);
+    if (sharedToken()) await refreshSharedLibrary({ announce: Boolean(linkToken) });
   }
 
   async function uploadPlayToCloud(play) {
@@ -557,6 +679,7 @@
     setCloudError(els.cloudLoginError); els.cloudLoginBtn.disabled = true; els.cloudLoginBtn.textContent = "Conectando…";
     try {
       await cloud.signIn(els.cloudEmailInput.value.trim(), els.cloudPasswordInput.value);
+      forgetSharedLink(); exitSharedMode();
       els.cloudPasswordInput.value = ""; updateCloudUI("syncing");
       await syncCloudLibrary({ announce: true });
     } catch (error) {
@@ -834,6 +957,7 @@
   function openMobilePanel() {
     if (matchMedia("(max-width: 1180px)").matches || isLandscapeBoardMode()) { els.playsPanel.classList.add("open"); els.panelScrim.classList.add("open"); }
     if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 30_000)) syncCloudLibrary();
+    if (sharedMode && Date.now() - sharedFetchedAt > 30_000) refreshSharedLibrary();
   }
   function closeMobilePanel() { els.playsPanel.classList.remove("open"); els.panelScrim.classList.remove("open"); }
 
@@ -853,6 +977,7 @@
   $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length || blockedWhileRecording()) return; pushHistory(); drawings = []; renderDrawings(); });
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
+  els.shareEnableBtn.addEventListener("click", enableShareLink); els.shareDisableBtn.addEventListener("click", disableShareLink); els.shareCopyBtn.addEventListener("click", copyShareLink); els.shareNativeBtn.addEventListener("click", nativeShareLink); els.exitSharedBtn.addEventListener("click", leaveSharedMode);
   els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
   $("#closeCloudDialogBtn").addEventListener("click", () => els.cloudDialog.close()); $("#cloudLogoutBtn").addEventListener("click", logoutCloud);
   els.cloudSyncBtn.addEventListener("click", () => { els.cloudSyncBtn.disabled = true; syncCloudLibrary({ announce: true }); });
@@ -872,9 +997,9 @@
   window.addEventListener("beforeunload", event => { if (recording || pendingRecording) { event.preventDefault(); event.returnValue = ""; } });
   (landscapeMedia.addEventListener ? landscapeMedia.addEventListener("change", syncLandscapeMode) : landscapeMedia.addListener(syncLandscapeMode));
   window.addEventListener("resize", () => { if (isLandscapeBoardMode()) requestAnimationFrame(keepToolbarInsideRink); });
-  window.addEventListener("focus", () => { if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });
+  window.addEventListener("focus", () => { if (sharedMode && Date.now() - sharedFetchedAt > 60_000) refreshSharedLibrary(); if (cloud?.signedIn && (!cloudLastSyncAt || Date.now() - cloudLastSyncAt.getTime() > 60_000)) syncCloudLibrary(); });
   els.rink.addEventListener("contextmenu", event => event.preventDefault());
 
   syncLandscapeMode();
-  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); initializeCloud(); setTimeout(() => setTool("select"), 350);
+  els.homeTeamName.textContent = team.name || "HCCocentainta"; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); initializeApp(); setTimeout(() => setTool("select"), 350);
 })();
