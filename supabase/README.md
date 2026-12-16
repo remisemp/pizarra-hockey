@@ -58,3 +58,7 @@ No compartas la contraseña de la base de datos ni ninguna clave `sb_secret_...`
 Ejecuta en **SQL Editor** el contenido completo de `share-link.sql` (después de `setup.sql`; se puede repetir sin problema). Añade `teams.share_token` y la función `get_shared_library(token)`, el único acceso que tienen los usuarios anónimos: no pueden leer las tablas directamente, solo recibir las jugadas si presentan un token válido. Solo los administradores pueden crear o desactivar el token (política `admins update team`).
 
 Después, un administrador genera el enlace desde la app en **Conectar → Enlace para jugadores**.
+
+## 6. Enlaces de jugadas sueltas (opcional)
+
+Ejecuta `share-play.sql` en **SQL Editor** (idempotente). Añade `plays.share_token` y la función `get_shared_play(token)`, que devuelve únicamente la jugada de ese token. Administradores y editores pueden crear o quitar el token desde el menú **⋯** de cada jugada.

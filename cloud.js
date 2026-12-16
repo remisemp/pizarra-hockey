@@ -151,7 +151,22 @@
 
     async listPlays() {
       if (!this.team) await this.loadMembership();
-      return this.dataRequest(`/plays?select=id,name,duration_ms,payload,created_at,updated_at,created_by&team_id=eq.${encodeURIComponent(this.team.id)}&order=created_at.desc`);
+      const query = columns => `/plays?select=${columns}&team_id=eq.${encodeURIComponent(this.team.id)}&order=created_at.desc`;
+      const base = "id,name,duration_ms,payload,created_at,updated_at,created_by";
+      if (this.playShareSupported !== false) {
+        try { const rows = await this.dataRequest(query(`${base},share_token`)); this.playShareSupported = true; return rows; }
+        catch (error) {
+          // Sin ejecutar supabase/share-play.sql la columna no existe: seguimos sin compartir jugadas sueltas.
+          if (error.status !== 400) throw error;
+          this.playShareSupported = false;
+        }
+      }
+      return this.dataRequest(query(base));
+    }
+
+    cleanPlay(play) {
+      const { cloudId, createdBy, updatedAt, syncStatus, dirty, readOnly, shareToken, ...clean } = play;
+      return clean;
     }
 
     async createPlay(play) {
@@ -161,11 +176,36 @@
         created_by: this.user.id,
         name: String(play.name || "Jugada").slice(0, 80),
         duration_ms: Math.max(0, Math.round(play.duration || 0)),
-        payload: play,
+        payload: this.cleanPlay(play),
         version: 1
       };
       const rows = await this.dataRequest("/plays", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(body) });
       return rows?.[0];
+    }
+
+    async updatePlay(playId, play) {
+      if (!this.team) await this.loadMembership();
+      const body = { name: String(play.name || "Jugada").slice(0, 80), duration_ms: Math.max(0, Math.round(play.duration || 0)), payload: this.cleanPlay(play), version: 1 };
+      const rows = await this.dataRequest(`/plays?id=eq.${encodeURIComponent(playId)}&team_id=eq.${encodeURIComponent(this.team.id)}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(body) });
+      if (!rows?.length) throw new Error("No tienes permiso para modificar esta jugada o ya no existe.");
+      return rows[0];
+    }
+
+    async setPlayShareToken(playId, token) {
+      if (!this.team) await this.loadMembership();
+      if (this.playShareSupported === false) throw new Error("Falta ejecutar supabase/share-play.sql en Supabase para compartir jugadas sueltas.");
+      const rows = await this.dataRequest(`/plays?id=eq.${encodeURIComponent(playId)}&team_id=eq.${encodeURIComponent(this.team.id)}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ share_token: token }) });
+      if (!rows?.length) throw new Error("No tienes permiso para compartir esta jugada.");
+      return rows[0].share_token;
+    }
+
+    async getSharedPlay(token) {
+      const response = await fetch(`${this.url}/rest/v1/rpc/get_shared_play`, {
+        method: "POST",
+        headers: { ...this.authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ p_token: token })
+      });
+      return this.parseResponse(response);
     }
 
     // Lectura pública por token (sin sesión). Devuelve null si el token no existe o fue desactivado.

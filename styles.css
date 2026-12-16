@@ -327,3 +327,26 @@ body.landscape-board-mode { overflow: hidden; overscroll-behavior: none; backgro
 .share-actions { display: flex; gap: 8px; margin-top: 8px; }.share-actions button { flex: 1; }
 .share-card .save-button:disabled { opacity: .5; }
 .cloud-login[hidden], .cloud-session[hidden] { display: none !important; }
+
+/* Menú de acciones por jugada */
+.play-menu-btn { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; min-height: 0; border: 0; border-radius: 8px; background: transparent; color: #8d9992; cursor: pointer; display: grid; place-items: center; }
+.play-menu-btn:hover { color: #fff; background: rgba(255,255,255,.07); }
+.play-menu-btn svg { width: 18px; fill: currentColor; stroke: none; }
+@media (pointer: coarse) { .play-menu-btn { width: 44px; height: 44px; right: 2px; top: 2px; } }
+.shared-mode .play-menu-btn { display: none !important; }
+.play-menu { width: min(360px, calc(100vw - 28px)); }
+.play-menu-body { padding: 14px; display: grid; gap: 6px; }
+.play-menu-title { margin: 2px 4px 8px; font: 700 14px/1.3 "Montserrat", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.play-menu-body button { height: 46px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.03); color: var(--text); text-align: left; font-size: 13px; font-weight: 600; cursor: pointer; }
+.play-menu-body button:hover { background: rgba(255,255,255,.07); }
+.play-menu-body button[hidden] { display: none; }
+.play-menu-body button.danger { color: #ff8b90; }
+.play-menu-body button.close { margin-top: 4px; text-align: center; color: var(--muted); }
+.play-card h3 { max-width: calc(100% - 40px); }
+.play-menu-body button:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
+@media (max-height: 520px) {
+  .play-menu-body { padding: 10px; gap: 4px; }
+  .play-menu-title { margin: 0 4px 2px; }
+  .play-menu-body button { height: 38px; min-height: 38px; font-size: 12px; }
+  .play-menu-body button.close { margin-top: 0; }
+}

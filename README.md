@@ -46,4 +46,15 @@ La aplicación mantiene además una copia local para que sea posible seguir trab
 
 Un **administrador** puede crear desde **Conectar → Enlace para jugadores** un enlace que se comparte por WhatsApp. Quien lo abra entra en *modo jugador*: ve y reproduce todas las jugadas del equipo, sin cuenta y sin poder grabar, borrar ni modificar nada. La biblioteca se guarda en el dispositivo y sigue disponible sin conexión; al abrir la app con red se actualiza sola. Si el administrador desactiva el enlace, deja de funcionar al instante y puede crear uno nuevo. Requiere ejecutar `supabase/share-link.sql` una vez.
 
+### Editar y compartir jugadas sueltas
+
+Cada jugada tiene un menú **⋯** con estas acciones:
+
+- **Renombrar**.
+- **Regrabar y reemplazar**: carga el estado inicial de la jugada, graba de nuevo y sustituye la original (conserva su identificador y su enlace).
+- **Compartir enlace de esta jugada**: genera un enlace propio (`?play=...`) que muestra y reproduce solo esa jugada, sin cuenta. Quien lo abre la recibe en *modo jugador* y la mantiene en su dispositivo. **Dejar de compartir** lo revoca. Requiere ejecutar `supabase/share-play.sql` una vez.
+- **Eliminar** (con confirmación).
+
+Si se edita sin conexión, la jugada queda marcada como «Cambios sin subir» y se envía al sincronizar. Si dos personas editan la misma jugada, prevalece el último cambio enviado.
+
 La configuración inicial y el SQL de la base de datos están documentados en [`supabase/README.md`](supabase/README.md). La web solo contiene la clave pública de Supabase; nunca debe añadirse al repositorio una clave secreta.
