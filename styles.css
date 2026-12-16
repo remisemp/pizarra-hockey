@@ -67,7 +67,7 @@ svg { display: block; }
 .period-chip strong { margin-top: 3px; font: 700 15px/1 "Montserrat", sans-serif; font-variant-numeric: tabular-nums; }
 
 .rink-wrap { flex: 1; min-height: 300px; display: flex; align-items: center; justify-content: center; }
-.rink { width: min(100%, calc((100vh - 220px) * 1.5286)); aspect-ratio: 1550 / 1014; max-height: 100%; position: relative; overflow: hidden; border-radius: 12px; background: #f4c800 url("assets/pista-hcc.png") center / 100% 100% no-repeat;
+.rink { width: min(100%, calc((100dvh - 256px) * 1.5286)); aspect-ratio: 1550 / 1014; max-height: 100%; position: relative; overflow: hidden; border-radius: 12px; background: #f4c800 url("assets/pista-hcc.png") center / 100% 100% no-repeat;
   box-shadow: 0 12px 36px rgba(0,0,0,.32); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: contain; }
 .rink::after { content: ""; position: absolute; inset: 2px; border-radius: 10px; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.24); z-index: 10; }
 .rink-lines, .drawing-layer, .players-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -218,7 +218,7 @@ svg { display: block; }
   .board-column { gap: 10px; }.toolbar { border-radius: 12px; padding: 4px; }.tool { height: 54px; }.player { width: clamp(29px, 9vw, 42px); }.player-label { display: none; }
   .roster-row { grid-template-columns: 38px 48px 1fr; gap: 7px; }.team-dialog form { padding: 18px; }
 }
-@media (max-height: 670px) and (min-width: 861px) { .topbar { height: 64px; }.board-column { padding-top: 10px; padding-bottom: 10px; gap: 8px; }.toolbar { height: 58px; }.tool { height: 46px; }.rink { width: min(100%, calc((100vh - 174px) * 1.5286)); } }
+@media (max-height: 670px) and (min-width: 861px) { .topbar { height: 64px; }.board-column { padding-top: 10px; padding-bottom: 10px; gap: 8px; }.toolbar { height: 58px; }.tool { height: 46px; }.rink { width: min(100%, calc((100dvh - 204px) * 1.5286)); } }
 @media (pointer: coarse) {
   button { min-height: 44px; }
   .player { width: clamp(40px, 6.2vw, 60px); }

@@ -197,11 +197,22 @@
   function renderDrawings() { els.savedDrawings.innerHTML = drawings.map(d => drawingMarkup(d)).join(""); }
   function renderDraft() { els.draftDrawing.innerHTML = gesture?.drawing ? drawingMarkup(gesture.drawing, true) : ""; }
 
-  function snapshot() { return { players: clone(players), drawings: clone(drawings), ball: clone(ball) }; }
+  function snapshot() { return { players: clone(players), drawings: clone(drawings), ball: clone(ball), rec: recording?.startedAt ?? null, actionCount: recording?.actions.length ?? 0 }; }
+  function blockedWhileRecording() {
+    if (!recording) return false;
+    showToast("No disponible mientras grabas", "!");
+    return true;
+  }
   function pushHistory() { history.push(snapshot()); if (history.length > 30) history.shift(); }
   function undo() {
-    const previous = history.pop();
-    if (!previous || playback.running) return;
+    if (playback.running) return;
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    if (recording && previous.rec !== recording.startedAt) { showToast("No se puede deshacer lo anterior a la grabación", "!"); return; }
+    history.pop();
+    if (recording) recording.actions.length = Math.min(recording.actions.length, previous.actionCount);
+    cancelAnimationFrame(ballAnimationFrame); ballAnimationFrame = null; els.ball.classList.remove("travelling");
+    $$(".player.receiving", els.playersLayer).forEach(node => node.classList.remove("receiving"));
     players = previous.players; drawings = previous.drawings; ball = previous.ball || { ownerId: "h1", x: 38, y: 28 }; renderPlayers(); renderBall(); renderDrawings();
   }
 
@@ -301,7 +312,7 @@
     stopPlayback();
     recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
     els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false; els.recordingCard.hidden = false;
-    els.playNameInput.value = ""; els.playNameInput.focus(); openMobilePanel(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
+    els.playNameInput.value = ""; openMobilePanel(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
     showToast("Grabación iniciada", "●");
   }
 
@@ -313,12 +324,20 @@
   function stopRecording() {
     if (!recording) return;
     clearInterval(recordTimer);
+    if (!recording.actions.length) {
+      recording = null; resetRecordingUI(); showToast("Grabación vacía descartada", "!");
+      return;
+    }
     const name = els.playNameInput.value.trim() || `Jugada ${plays.length + 1}`;
     const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: Date.now() - recording.startedAt, initialPlayers: recording.initialPlayers, initialDrawings: recording.initialDrawings, initialBall: recording.initialBall, actions: recording.actions };
     plays.unshift(play); persistPlays(); recording = null;
-    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
+    resetRecordingUI();
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
     if (cloud?.signedIn) uploadPlayToCloud(play);
+  }
+
+  function resetRecordingUI() {
+    els.recordBtn.classList.remove("recording"); els.recordLabel.textContent = "Grabar jugada"; els.recordTime.hidden = true; els.recordingCard.hidden = true; els.clockLabel.textContent = "00:00";
   }
 
   function formatDuration(ms) { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
@@ -340,8 +359,10 @@
     const button = event.target.closest("button[data-action]"); if (!button) return;
     const card = button.closest("[data-play-id]"); const play = plays.find(item => item.id === card.dataset.playId); if (!play) return;
     if (button.dataset.action === "delete") deletePlay(play.id);
-    if (button.dataset.action === "load") loadPlay(play);
-    if (button.dataset.action === "play") playSequence(play);
+    if (button.dataset.action === "load" || button.dataset.action === "play") {
+      if (blockedWhileRecording()) return;
+      if (button.dataset.action === "load") loadPlay(play); else playSequence(play);
+    }
   }
 
   function deletePlay(id) {
@@ -573,6 +594,7 @@
   }
 
   function resetBoard() {
+    if (blockedWhileRecording()) return;
     stopPlayback(); pushHistory();
     players = clone(initialPlayers).map(p => ({ ...p, ...(p.side === "home" ? team.roster?.[p.id] : {}) })); drawings = []; ball = { ownerId: "h1", x: 38, y: 28 }; activePlayId = null; renderPlayers(); renderBall(); renderDrawings(); renderPlays(); showToast("Pizarra restablecida", "↺");
   }
@@ -714,7 +736,7 @@
   }));
   els.rink.addEventListener("pointerdown", onPointerDown); els.rink.addEventListener("pointermove", onPointerMove); els.rink.addEventListener("pointerup", onPointerUp); els.rink.addEventListener("pointercancel", onPointerUp);
   els.recordBtn.addEventListener("click", toggleRecording); $("#newPlayBtn").addEventListener("click", startRecording); $("#resetBtn").addEventListener("click", resetBoard); $("#undoBtn").addEventListener("click", undo);
-  $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length) return; pushHistory(); drawings = []; renderDrawings(); });
+  $("#clearDrawingsBtn").addEventListener("click", () => { if (!drawings.length || blockedWhileRecording()) return; pushHistory(); drawings = []; renderDrawings(); });
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
   els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
