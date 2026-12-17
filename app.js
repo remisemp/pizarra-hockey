@@ -6,6 +6,7 @@
   const STORAGE_CLOUD_DELETES = "rinklab-cloud-deletes-v1";
   const SHARED_TOKEN_KEY = "rinklab-shared-token-v1";
   const SHARED_CACHE_KEY = "rinklab-shared-library-v1";
+  const SHARED_PLAYS_KEY = "rinklab-shared-plays-v1";
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const VIEW = { width: 1200, height: 680 };
 
@@ -31,7 +32,7 @@
   const els = {
     rink: $("#rink"), playersLayer: $("#playersLayer"), savedDrawings: $("#savedDrawings"), draftDrawing: $("#draftDrawing"),
     boardHint: $("#boardHint"), playsList: $("#playsList"), recordBtn: $("#recordBtn"), recordLabel: $("#recordLabel"),
-    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), playNameInput: $("#playNameInput"), saveDialog: $("#saveDialog"), saveForm: $("#saveForm"), saveSummary: $("#saveSummary"), discardPlayBtn: $("#discardPlayBtn"), rotateHint: $("#rotateHint"), rotateHintClose: $("#rotateHintClose"),
+    recordTime: $("#recordTime"), clockLabel: $("#clockLabel"), playNameInput: $("#playNameInput"), saveDialog: $("#saveDialog"), saveForm: $("#saveForm"), saveSummary: $("#saveSummary"), saveEyebrow: $("#saveEyebrow"), saveTitle: $("#saveTitle"), savePlayBtn: $("#savePlayBtn"), playMenuDialog: $("#playMenuDialog"), playMenuTitle: $("#playMenuTitle"), discardPlayBtn: $("#discardPlayBtn"), rotateHint: $("#rotateHint"), rotateHintClose: $("#rotateHintClose"),
     teamDialog: $("#teamDialog"), rosterEditor: $("#rosterEditor"), teamNameInput: $("#teamNameInput"), homeTeamName: $("#homeTeamName"), ball: $("#ball"),
     sharedModePanel: $("#sharedModePanel"), exitSharedBtn: $("#exitSharedBtn"), shareCard: $("#shareCard"), shareHelp: $("#shareHelp"), shareActive: $("#shareActive"), shareLinkInput: $("#shareLinkInput"), shareCopyBtn: $("#shareCopyBtn"), shareNativeBtn: $("#shareNativeBtn"), shareEnableBtn: $("#shareEnableBtn"), shareDisableBtn: $("#shareDisableBtn"), shareError: $("#shareError"),
     toast: $("#toast"), playbackBar: $("#playbackBar"), pbToggle: $("#pbToggle"), pbRestart: $("#pbRestart"), pbSeek: $("#pbSeek"), pbSpeed: $("#pbSpeed"), pbClose: $("#pbClose"), toastText: $("#toastText"), toastIcon: $("#toastIcon"), playsPanel: $("#playsPanel"), panelScrim: $("#panelScrim"),
@@ -61,6 +62,8 @@
   let gesture = null;
   let recording = null;
   let pendingRecording = null;
+  let saveMode = "new";
+  let menuPlayId = null;
   let sharedMode = false;
   let sharedBackup = null;
   let sharedFetchedAt = 0;
@@ -326,11 +329,11 @@
   }
 
   function toggleRecording() { recording ? stopRecording() : startRecording(); }
-  function startRecording() {
+  function startRecording(options) {
     if (recording) return;
     if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return; }
     stopPlayback();
-    recording = { startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
+    recording = { replaceId: typeof options?.replaceId === "string" ? options.replaceId : null, startedAt: Date.now(), initialPlayers: clone(players), initialDrawings: clone(drawings), initialBall: clone(ball), actions: [] };
     els.recordBtn.classList.add("recording"); els.recordLabel.textContent = "Detener"; els.recordTime.hidden = false;
     closeMobilePanel(); updateWakeLock(); updateRecordClock(); recordTimer = setInterval(updateRecordClock, 250);
     showToast("Grabación iniciada", "●");
@@ -348,26 +351,114 @@
     recording = null; resetRecordingUI(); updateWakeLock();
     if (!finished.actions.length) { showToast("Grabación vacía descartada", "!"); return; }
     pendingRecording = finished;
-    els.playNameInput.value = ""; els.playNameInput.placeholder = `Jugada ${plays.length + 1}`;
-    els.saveSummary.textContent = `${formatDuration(finished.duration)} · ${actionsLabel(finished.actions.length)}`;
+    const target = finished.replaceId ? plays.find(item => item.id === finished.replaceId) : null;
+    const summary = `${formatDuration(finished.duration)} · ${actionsLabel(finished.actions.length)}`;
+    if (target) openSaveDialog("replace", { eyebrow: "REGRABAR", title: "Reemplazar jugada", summary: `Sustituye a «${target.name}» · ${summary}`, value: target.name, button: "Reemplazar", secondary: "Descartar", placeholder: target.name });
+    else openSaveDialog("new", { eyebrow: "GRABACIÓN TERMINADA", title: "Guardar jugada", summary, value: "", button: "Guardar", secondary: "Descartar", placeholder: `Jugada ${plays.length + 1}` });
+  }
+
+  function openSaveDialog(mode, { eyebrow, title, summary, value, button, secondary, placeholder }) {
+    saveMode = mode;
+    els.saveEyebrow.textContent = eyebrow; els.saveTitle.textContent = title; els.saveSummary.textContent = summary; els.saveSummary.hidden = !summary;
+    els.playNameInput.value = value; els.playNameInput.placeholder = placeholder; els.savePlayBtn.textContent = button; els.discardPlayBtn.textContent = secondary;
     els.saveDialog.showModal();
   }
 
-  function savePendingRecording(event) {
+  async function savePendingRecording(event) {
     event.preventDefault();
+    const name = els.playNameInput.value.trim() || els.playNameInput.placeholder;
+    if (saveMode === "rename") {
+      const play = plays.find(item => item.id === menuPlayId); els.saveDialog.close();
+      if (play && name !== play.name) { play.name = name.slice(0, 80); await commitPlayEdit(play, `Renombrada a “${play.name}”`); }
+      return;
+    }
     if (!pendingRecording) { els.saveDialog.close(); return; }
     const rec = pendingRecording; pendingRecording = null;
-    const name = els.playNameInput.value.trim() || els.playNameInput.placeholder;
+    const target = saveMode === "replace" ? plays.find(item => item.id === rec.replaceId) : null;
+    els.saveDialog.close();
+    if (target) {
+      Object.assign(target, { name: name.slice(0, 80), duration: rec.duration, initialPlayers: rec.initialPlayers, initialDrawings: rec.initialDrawings, initialBall: rec.initialBall, actions: rec.actions });
+      activePlayId = target.id; await commitPlayEdit(target, `“${target.name}” reemplazada`);
+      return;
+    }
     const play = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, createdAt: new Date().toISOString(), duration: rec.duration, initialPlayers: rec.initialPlayers, initialDrawings: rec.initialDrawings, initialBall: rec.initialBall, actions: rec.actions };
-    plays.unshift(play); persistPlays(); els.saveDialog.close();
+    plays.unshift(play); persistPlays();
     activePlayId = play.id; renderPlays(); showToast(`“${name}” guardada`);
     if (cloud?.signedIn) uploadPlayToCloud(play);
   }
 
   function discardPendingRecording() {
+    if (saveMode === "rename") { els.saveDialog.close(); return; }
     const rec = pendingRecording; pendingRecording = null; els.saveDialog.close();
     if (rec) { players = rec.initialPlayers; drawings = rec.initialDrawings; ball = rec.initialBall; history = []; renderPlayers(); renderBall(); renderDrawings(); }
     showToast("Grabación descartada", "×");
+  }
+
+  // Aplica un cambio (renombrar o reemplazar) a una jugada, en local y en la biblioteca compartida.
+  async function commitPlayEdit(play, message) {
+    let note = message;
+    if (play.cloudId) {
+      if (cloud?.signedIn && cloud.role !== "viewer") {
+        try {
+          const row = await cloud.updatePlay(play.cloudId, play);
+          const saved = fromCloudRow(row); const index = plays.findIndex(item => item.id === play.id);
+          if (index >= 0) plays[index] = saved;
+        } catch (error) { play.dirty = true; note = "Cambio guardado en este dispositivo; pendiente de sincronizar"; }
+      } else { play.dirty = true; note = `${message} (pendiente de sincronizar)`; }
+    }
+    persistPlays(); renderPlays(); showToast(note);
+  }
+
+  function canEditPlay(play) {
+    if (sharedMode) { showToast("Modo jugador: solo lectura", "!"); return false; }
+    if (play.cloudId && cloud?.signedIn && cloud.role === "viewer") { showToast("Tu usuario es de solo lectura", "!"); return false; }
+    return true;
+  }
+
+  function openPlayMenu(play) {
+    menuPlayId = play.id; els.playMenuTitle.textContent = play.name;
+    $('[data-menu="unshare"]', els.playMenuDialog).hidden = !play.shareToken;
+    els.playMenuDialog.showModal();
+  }
+
+  async function onPlayMenuClick(event) {
+    const button = event.target.closest("button[data-menu]"); if (!button) return;
+    const play = plays.find(item => item.id === menuPlayId); els.playMenuDialog.close();
+    if (!play || button.dataset.menu === "close") return;
+    const action = button.dataset.menu;
+    if (action === "delete") { if (confirm(`¿Eliminar “${play.name}”?`)) deletePlay(play.id); return; }
+    if (action === "rename") {
+      if (!canEditPlay(play) || blockedWhileRecording()) return;
+      openSaveDialog("rename", { eyebrow: "JUGADA", title: "Renombrar jugada", summary: "", value: play.name, button: "Guardar", secondary: "Cancelar", placeholder: play.name });
+    }
+    if (action === "rerecord") {
+      if (!canEditPlay(play) || blockedWhileRecording()) return;
+      loadPlay(play); startRecording({ replaceId: play.id });
+    }
+    if (action === "share") sharePlayLink(play);
+    if (action === "unshare") unsharePlay(play);
+  }
+
+  function playShareUrl(token) { return shareUrl(token, "play"); }
+
+  async function sharePlayLink(play) {
+    if (!cloud?.signedIn || cloud.role === "viewer") { showToast("Inicia sesión como entrenador para compartir jugadas", "!"); return; }
+    try {
+      if (!play.cloudId) { showToast("Subiendo la jugada…", "☁"); play = await uploadPlayToCloud(play); }
+      if (!play?.cloudId) { showToast("No se pudo subir la jugada; revisa la conexión", "!"); return; }
+      let token = play.shareToken;
+      if (!token) { token = crypto.randomUUID(); await cloud.setPlayShareToken(play.cloudId, token); play.shareToken = token; persistPlays(); renderPlays(); }
+      const url = playShareUrl(token);
+      if (navigator.share) { try { await navigator.share({ title: play.name, text: `Jugada «${play.name}» · ${cloud.team?.name || "RinkLab"}`, url }); return; } catch (error) { if (error?.name === "AbortError") return; } }
+      try { await navigator.clipboard.writeText(url); showToast("Enlace de la jugada copiado", "🔗"); }
+      catch { prompt("Copia el enlace de la jugada:", url); }
+    } catch (error) { showToast(friendlyCloudError(error), "!"); }
+  }
+
+  async function unsharePlay(play) {
+    if (!confirm(`El enlace de “${play.name}” dejará de funcionar. ¿Continuar?`)) return;
+    try { await cloud.setPlayShareToken(play.cloudId, null); play.shareToken = null; persistPlays(); renderPlays(); showToast("Jugada dejada de compartir", "×"); }
+    catch (error) { showToast(friendlyCloudError(error), "!"); }
   }
 
   async function updateWakeLock() {
@@ -395,8 +486,8 @@
       return;
     }
     els.playsList.innerHTML = plays.map(play => `<article class="play-card ${activePlayId === play.id ? "active" : ""}" data-play-id="${play.id}">
-      <button class="delete-play" data-action="delete" title="Eliminar jugada" aria-label="Eliminar ${escapeHtml(play.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M8 10v8M12 10v8M16 10v8M6 7l1 14h10l1-14"/></svg></button>
-      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${actionsLabel(play.actions.length)}</span><span class="play-sync ${play.cloudId ? "synced" : "pending"}">${play.cloudId ? "☁ Compartida" : "● Local"}</span></div>
+      <button class="play-menu-btn" data-action="menu" title="Más acciones" aria-label="Más acciones de ${escapeHtml(play.name)}"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+      <h3>${escapeHtml(play.name)}</h3><div class="play-meta"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${formatDuration(play.duration)}</span><span><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>${actionsLabel(play.actions.length)}</span><span class="play-sync ${play.cloudId && !play.dirty ? "synced" : "pending"}">${play.dirty ? "● Cambios sin subir" : play.cloudId ? (play.shareToken ? "🔗 Con enlace" : "☁ Compartida") : "● Local"}</span></div>
       <div class="card-actions"><button class="play-action primary" data-action="play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg> Reproducir</button><button class="play-action" data-action="load">Cargar</button></div>
     </article>`).join("");
   }
@@ -404,7 +495,7 @@
   function onPlayListClick(event) {
     const button = event.target.closest("button[data-action]"); if (!button) return;
     const card = button.closest("[data-play-id]"); const play = plays.find(item => item.id === card.dataset.playId); if (!play) return;
-    if (button.dataset.action === "delete") deletePlay(play.id);
+    if (button.dataset.action === "menu") { if (sharedMode) return; openPlayMenu(play); return; }
     if (button.dataset.action === "load" || button.dataset.action === "play") {
       if (blockedWhileRecording()) return;
       if (button.dataset.action === "load") loadPlay(play); else playSequence(play);
@@ -452,6 +543,8 @@
       createdAt: row.created_at || payload.createdAt,
       updatedAt: row.updated_at,
       createdBy: row.created_by,
+      shareToken: row.share_token || null,
+      dirty: false,
       syncStatus: "synced"
     };
   }
@@ -515,7 +608,7 @@
     updateShareUI();
   }
 
-  function shareUrl(token) { return `${location.origin}${location.pathname.replace(/index\.html$/, "")}?lib=${token}`; }
+  function shareUrl(token, param = "lib") { return `${location.origin}${location.pathname.replace(/index\.html$/, "")}?${param}=${token}`; }
 
   function updateShareUI() {
     const signedIn = Boolean(cloud?.signedIn);
@@ -562,12 +655,18 @@
   // ----- Modo jugador (enlace de solo lectura) -----
   function sharedToken() { const token = localStorage.getItem(SHARED_TOKEN_KEY); return UUID_RE.test(token || "") ? token : null; }
 
-  function captureShareParam() {
+  function captureShareParams() {
     const params = new URLSearchParams(location.search);
-    if (!params.has("lib")) return null;
-    const token = params.get("lib");
+    if (!params.has("lib") && !params.has("play")) return { lib: null, play: null };
+    const valid = value => (UUID_RE.test(value || "") ? value : null);
+    const found = { lib: valid(params.get("lib")), play: valid(params.get("play")) };
     window.history.replaceState(null, "", location.pathname + location.hash);
-    return UUID_RE.test(token || "") ? token : null;
+    return found;
+  }
+
+  function sharedPlayTokens() {
+    const list = safeParse(localStorage.getItem(SHARED_PLAYS_KEY), []);
+    return Array.isArray(list) ? [...new Set(list.filter(token => UUID_RE.test(token || "")))].slice(-30) : [];
   }
 
   function applySharedLibrary(lib) {
@@ -584,24 +683,32 @@
     document.body.classList.remove("shared-mode"); renderPlays(); updateCloudUI();
   }
 
-  function forgetSharedLink() { localStorage.removeItem(SHARED_TOKEN_KEY); localStorage.removeItem(SHARED_CACHE_KEY); }
+  function forgetSharedLink() { localStorage.removeItem(SHARED_TOKEN_KEY); localStorage.removeItem(SHARED_PLAYS_KEY); localStorage.removeItem(SHARED_CACHE_KEY); }
 
+  // Carga la biblioteca (token de equipo) y las jugadas sueltas recibidas por enlace. Devuelve {token: idDeJugada} o null.
   async function refreshSharedLibrary({ announce = false } = {}) {
-    const token = sharedToken();
-    if (!token || cloud?.signedIn || !cloud?.enabled) return false;
-    let library = null; sharedMeta.offline = false;
+    const libToken = sharedToken(); const playTokens = sharedPlayTokens();
+    if ((!libToken && !playTokens.length) || cloud?.signedIn || !cloud?.enabled) return null;
+    sharedMeta.offline = false; let merged = null; const idByToken = {};
     try {
-      library = await cloud.getSharedLibrary(token);
-      if (!library) { forgetSharedLink(); exitSharedMode(); showToast("El enlace ya no es válido. Pide uno nuevo a tu entrenador.", "!"); return false; }
-      localStorage.setItem(SHARED_CACHE_KEY, JSON.stringify({ token, library }));
+      const [libData, ...singles] = await Promise.all([libToken ? cloud.getSharedLibrary(libToken) : null, ...playTokens.map(token => cloud.getSharedPlay(token))]);
+      const byId = new Map(); let team = libData?.team || "";
+      if (libToken && !libData) { localStorage.removeItem(SHARED_TOKEN_KEY); showToast("El enlace de la biblioteca ya no es válido. Pide uno nuevo a tu entrenador.", "!"); }
+      (libData?.plays || []).forEach(row => byId.set(row.id, row));
+      const validTokens = [];
+      singles.forEach((data, index) => { const row = data?.plays?.[0]; if (row) { validTokens.push(playTokens[index]); byId.set(row.id, row); idByToken[playTokens[index]] = row.id; team = team || data.team || ""; } });
+      if (validTokens.length !== playTokens.length) { localStorage.setItem(SHARED_PLAYS_KEY, JSON.stringify(validTokens)); if (!libData) showToast("Un enlace de jugada ya no es válido.", "!"); }
+      merged = { team, plays: [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) };
+      if (!libData && !validTokens.length) { forgetSharedLink(); exitSharedMode(); return null; }
+      localStorage.setItem(SHARED_CACHE_KEY, JSON.stringify({ library: merged }));
     } catch {
       const cached = safeParse(localStorage.getItem(SHARED_CACHE_KEY), null);
-      if (cached?.token === token && cached.library) { library = cached.library; sharedMeta.offline = true; }
-      else { showToast("No se pudo cargar la biblioteca. Comprueba la conexión.", "!"); return false; }
+      if (cached?.library) { merged = cached.library; sharedMeta.offline = true; merged.plays.forEach(row => { const token = playTokens.find(t => idByToken[t] === row.id); if (token) idByToken[token] = row.id; }); }
+      else { showToast("No se pudo cargar la biblioteca. Comprueba la conexión.", "!"); return null; }
     }
-    sharedFetchedAt = Date.now(); applySharedLibrary(library);
-    if (announce) showToast(sharedMeta.offline ? "Sin conexión: mostrando la última copia guardada" : `Biblioteca de ${library.team || "tu equipo"} cargada`, sharedMeta.offline ? "!" : "☁");
-    return true;
+    sharedFetchedAt = Date.now(); applySharedLibrary(merged);
+    if (announce) showToast(sharedMeta.offline ? "Sin conexión: mostrando la última copia guardada" : `Jugadas de ${merged.team || "tu equipo"} cargadas`, sharedMeta.offline ? "!" : "☁");
+    return idByToken;
   }
 
   function leaveSharedMode() {
@@ -609,11 +716,21 @@
   }
 
   async function initializeApp() {
-    const linkToken = captureShareParam();
+    const link = captureShareParams();
     await initializeCloud();
-    if (cloud?.signedIn) { if (linkToken) showToast("Ya tienes sesión de entrenador: ves la biblioteca completa", "☁"); return; }
-    if (linkToken) localStorage.setItem(SHARED_TOKEN_KEY, linkToken);
-    if (sharedToken()) await refreshSharedLibrary({ announce: Boolean(linkToken) });
+    if (cloud?.signedIn) {
+      if (link.play && cloud.enabled) {
+        try { const data = await cloud.getSharedPlay(link.play); const row = data?.plays?.[0]; if (row) playSequence({ ...fromCloudRow(row), readOnly: true }); else showToast("El enlace de la jugada ya no es válido", "!"); }
+        catch { showToast("No se pudo abrir la jugada. Comprueba la conexión.", "!"); }
+      } else if (link.lib) showToast("Ya tienes sesión de entrenador: ves la biblioteca completa", "☁");
+      return;
+    }
+    if (link.lib) localStorage.setItem(SHARED_TOKEN_KEY, link.lib);
+    if (link.play) localStorage.setItem(SHARED_PLAYS_KEY, JSON.stringify([...new Set([...sharedPlayTokens(), link.play])].slice(-30)));
+    if (!sharedToken() && !sharedPlayTokens().length) return;
+    const ids = await refreshSharedLibrary({ announce: Boolean(link.lib || link.play) });
+    const target = link.play && ids ? plays.find(play => play.id === ids[link.play]) : null;
+    if (target) playSequence(target);
   }
 
   async function uploadPlayToCloud(play) {
@@ -626,10 +743,12 @@
       if (activePlayId === play.id) activePlayId = saved.id;
       persistPlays(); renderPlays(); updateCloudUI("online");
       showToast(`“${saved.name}” compartida con el equipo`, "☁");
+      return saved;
     } catch (error) {
       const message = friendlyCloudError(error);
       updateCloudUI("error", message);
       showToast("Guardada localmente; sincronización pendiente", "!");
+      return null;
     }
   }
 
@@ -651,10 +770,18 @@
         }
       } else if (pending.length) uploadError = "Tu usuario es de solo lectura; las jugadas nuevas permanecen guardadas localmente.";
 
+      if (cloud.role !== "viewer") {
+        for (const play of plays.filter(item => item.cloudId && item.dirty)) {
+          try { const saved = fromCloudRow(await cloud.updatePlay(play.cloudId, play)); const index = plays.findIndex(item => item.id === play.id); if (index >= 0) plays[index] = saved; }
+          catch (error) { uploadError = friendlyCloudError(error); }
+        }
+      }
+
       const remoteRows = await cloud.listPlays();
       const hiddenIds = new Set(cloudDeleteQueue());
       const pendingLocal = plays.filter(play => !play.cloudId);
-      plays = [...pendingLocal, ...remoteRows.filter(row => !hiddenIds.has(row.id)).map(fromCloudRow)];
+      const dirtyLocal = new Map(plays.filter(play => play.cloudId && play.dirty).map(play => [play.cloudId, play]));
+      plays = [...pendingLocal, ...remoteRows.filter(row => !hiddenIds.has(row.id)).map(row => dirtyLocal.get(row.id) || fromCloudRow(row))];
       cloudLastSyncAt = new Date(); persistPlays(); renderPlays();
       updateCloudUI(uploadError ? "error" : "online", uploadError);
       if (announce) showToast(uploadError ? "Biblioteca actualizada; quedan jugadas pendientes" : "Biblioteca compartida actualizada", uploadError ? "!" : "☁");
@@ -968,7 +1095,7 @@
   els.pbToggle.addEventListener("click", togglePlayback); els.pbRestart.addEventListener("click", restartPlayback); els.pbSpeed.addEventListener("click", cyclePlaybackSpeed); els.pbClose.addEventListener("click", stopPlayback);
   els.pbSeek.addEventListener("input", () => seekPlayback(Number(els.pbSeek.value)));
   els.saveForm.addEventListener("submit", savePendingRecording); els.discardPlayBtn.addEventListener("click", discardPendingRecording);
-  els.saveDialog.addEventListener("cancel", event => event.preventDefault());
+  els.saveDialog.addEventListener("cancel", event => { if (saveMode !== "rename") event.preventDefault(); });
   if (sessionStorage.getItem("rinklab-rotate-hint") === "closed") els.rotateHint.hidden = true;
   els.rotateHintClose.addEventListener("click", () => { els.rotateHint.hidden = true; sessionStorage.setItem("rinklab-rotate-hint", "closed"); });
   document.addEventListener("visibilitychange", updateWakeLock);
@@ -978,6 +1105,8 @@
   $("#editTeamBtn").addEventListener("click", openTeamDialog); $("#mobileEditTeamBtn").addEventListener("click", () => { closeMobilePanel(); openTeamDialog(); }); $("#saveTeamBtn").addEventListener("click", saveTeam); els.playsList.addEventListener("click", onPlayListClick);
   $("#mobileMenuBtn").addEventListener("click", openMobilePanel); $("#closePanelBtn").addEventListener("click", closeMobilePanel); els.panelScrim.addEventListener("click", closeMobilePanel);
   els.shareEnableBtn.addEventListener("click", enableShareLink); els.shareDisableBtn.addEventListener("click", disableShareLink); els.shareCopyBtn.addEventListener("click", copyShareLink); els.shareNativeBtn.addEventListener("click", nativeShareLink); els.exitSharedBtn.addEventListener("click", leaveSharedMode);
+  els.playMenuDialog.addEventListener("click", onPlayMenuClick);
+  els.playMenuDialog.addEventListener("click", event => { if (event.target === els.playMenuDialog) els.playMenuDialog.close(); });
   els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
   $("#closeCloudDialogBtn").addEventListener("click", () => els.cloudDialog.close()); $("#cloudLogoutBtn").addEventListener("click", logoutCloud);
   els.cloudSyncBtn.addEventListener("click", () => { els.cloudSyncBtn.disabled = true; syncCloudLibrary({ announce: true }); });
