@@ -58,3 +58,7 @@ Cada jugada tiene un menú **⋯** con estas acciones:
 Si se edita sin conexión, la jugada queda marcada como «Cambios sin subir» y se envía al sincronizar. Si dos personas editan la misma jugada, prevalece el último cambio enviado.
 
 La configuración inicial y el SQL de la base de datos están documentados en [`supabase/README.md`](supabase/README.md). La web solo contiene la clave pública de Supabase; nunca debe añadirse al repositorio una clave secreta.
+
+### Miembros del equipo
+
+Los administradores gestionan miembros y roles desde **Conectar → Miembros del equipo**, y cada persona puede crear su cuenta desde **Conectar → Crear cuenta**. Requiere ejecutar `supabase/members.sql` y activar el registro en Supabase (ver `supabase/README.md`, sección 7).
