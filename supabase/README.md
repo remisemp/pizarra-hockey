@@ -62,3 +62,11 @@ Después, un administrador genera el enlace desde la app en **Conectar → Enlac
 ## 6. Enlaces de jugadas sueltas (opcional)
 
 Ejecuta `share-play.sql` en **SQL Editor** (idempotente). Añade `plays.share_token` y la función `get_shared_play(token)`, que devuelve únicamente la jugada de ese token. Administradores y editores pueden crear o quitar el token desde el menú **⋯** de cada jugada.
+
+## 7. Gestión de miembros desde la app (opcional)
+
+1. Ejecuta `members.sql` en **SQL Editor** (idempotente). Crea `list_team_members`, `add_team_member`, `set_team_member_role` y `remove_team_member`: solo las pueden usar administradores autenticados, solo actúan sobre su propio equipo y nunca dejan un equipo sin administrador. Un usuario solo puede estar en un equipo.
+2. En **Authentication → Sign In / Providers**, activa **Allow new users to sign up**. En **Authentication → Providers → Email**, decide si exiges confirmar el correo (si lo exiges, configura el SMTP; el de pruebas de Supabase tiene un límite muy bajo de envíos).
+3. Flujo: la persona abre la app → **Conectar → Crear cuenta**. Después el administrador entra en **Conectar → Miembros del equipo**, escribe su correo y elige el rol.
+
+Crear una cuenta no da acceso a ningún dato: sin pertenecer a un equipo, las políticas RLS no devuelven nada. Los equipos nuevos se siguen creando por SQL (`insert into public.teams ...`).

@@ -39,7 +39,8 @@
     toolbar: $(".toolbar"), toolbarToggle: $("#toolbarToggleBtn"), toolbarPin: $("#toolbarPinBtn"), landscapeTopActions: $("#landscapeTopActions"), mobileMenu: $("#mobileMenuBtn"),
     cloudDialog: $("#cloudDialog"), cloudAccountBtn: $("#cloudAccountBtn"), cloudAccountLabel: $("#cloudAccountLabel"), cloudStatusDot: $("#cloudStatusDot"),
     cloudSyncBadge: $("#cloudSyncBadge"), mobileCloudBtn: $("#mobileCloudBtn"), mobileCloudLabel: $("#mobileCloudLabel"), storageStatusText: $("#storageStatusText"),
-    cloudLoginForm: $("#cloudLoginForm"), cloudLoginBtn: $("#cloudLoginBtn"), cloudEmailInput: $("#cloudEmailInput"), cloudPasswordInput: $("#cloudPasswordInput"), cloudLoginError: $("#cloudLoginError"),
+    cloudLoginForm: $("#cloudLoginForm"), cloudLoginBtn: $("#cloudLoginBtn"), cloudEmailInput: $("#cloudEmailInput"), cloudPasswordInput: $("#cloudPasswordInput"), cloudLoginError: $("#cloudLoginError"), cloudModeBtn: $("#cloudModeBtn"), cloudLoginHelp: $("#cloudLoginHelp"),
+    membersCard: $("#membersCard"), memberList: $("#memberList"), memberAddForm: $("#memberAddForm"), memberEmailInput: $("#memberEmailInput"), memberRoleSelect: $("#memberRoleSelect"), memberAddBtn: $("#memberAddBtn"), memberError: $("#memberError"),
     cloudSessionPanel: $("#cloudSessionPanel"), cloudUserEmail: $("#cloudUserEmail"), cloudTeamRole: $("#cloudTeamRole"), cloudPlayCount: $("#cloudPlayCount"), cloudLastSync: $("#cloudLastSync"), cloudSessionError: $("#cloudSessionError"), cloudSyncBtn: $("#cloudSyncBtn")
   };
 
@@ -553,6 +554,9 @@
     const message = String(error?.message || error || "No se pudo conectar con la biblioteca.");
     if (/invalid login credentials/i.test(message)) return "El correo o la contraseña no son correctos.";
     if (/email not confirmed/i.test(message)) return "Debes confirmar el correo electrónico antes de entrar.";
+    const codes = { not_admin: "Solo un administrador puede gestionar los miembros.", invalid_role: "Rol no válido.", user_not_found: "Ese correo no tiene cuenta. La persona debe crearla primero con «Crear cuenta».", user_in_other_team: "Ese usuario ya pertenece a otro equipo.", member_not_found: "Ese miembro ya no está en el equipo.", last_admin: "El equipo debe conservar al menos un administrador.", "user already registered": "Ese correo ya tiene cuenta. Inicia sesión.", "signup is disabled": "El registro está desactivado en Supabase (Authentication → Sign In / Providers → Allow new users to sign up)." };
+    for (const [code, text] of Object.entries(codes)) if (message.toLowerCase().includes(code)) return text;
+    if (/password should be at least/i.test(message)) return "La contraseña debe tener al menos 6 caracteres.";
     if (/failed to fetch|networkerror|load failed/i.test(message)) return "No hay conexión con la biblioteca. Las jugadas siguen guardadas en este dispositivo.";
     return message;
   }
@@ -606,6 +610,7 @@
     }
     els.sharedModePanel.hidden = !asPlayer;
     updateShareUI();
+    updateMembersUI();
   }
 
   function shareUrl(token, param = "lib") { return `${location.origin}${location.pathname.replace(/index\.html$/, "")}?${param}=${token}`; }
@@ -622,6 +627,63 @@
       : token ? "Quien tenga este enlace puede ver y reproducir las jugadas, sin cuenta y sin poder modificarlas."
       : admin ? "Crea un enlace para que los jugadores vean y reproduzcan las jugadas sin necesidad de cuenta."
       : "Solo un administrador puede crear el enlace para jugadores.";
+  }
+
+  // ----- Miembros del equipo (solo administradores) -----
+  let members = [], membersLoadedFor = null;
+
+  function updateMembersUI() {
+    const admin = Boolean(cloud?.signedIn) && cloud.role === "admin";
+    els.membersCard.hidden = !admin;
+    if (!admin) { membersLoadedFor = null; return; }
+    if (membersLoadedFor !== cloud.user?.id) { membersLoadedFor = cloud.user?.id; refreshMembers(); }
+  }
+
+  async function refreshMembers(keepError = false) {
+    try { members = await cloud.listMembers(); if (!keepError) setCloudError(els.memberError); }
+    catch (error) { setCloudError(els.memberError, /failed to fetch/i.test(error?.message) ? "Sin conexión: no se puede cargar la lista de miembros." : /function .* not found|could not find the function/i.test(error?.message || "") ? "Falta activar esta función en Supabase: ejecuta supabase/members.sql en el SQL Editor." : friendlyCloudError(error)); members = []; }
+    renderMembers();
+  }
+
+  function renderMembers() {
+    const me = cloud?.user?.id, admins = members.filter(member => member.role === "admin").length;
+    els.memberList.replaceChildren(...members.map(member => {
+      const row = document.createElement("li"); row.dataset.userId = member.user_id;
+      const label = document.createElement("span"); label.className = "member-email"; label.textContent = member.email || "(sin correo)";
+      if (member.user_id === me) { const small = document.createElement("small"); small.textContent = "Tú"; label.append(small); }
+      const select = document.createElement("select"); select.setAttribute("aria-label", `Rol de ${member.email}`);
+      for (const [value, text] of [["admin", "Administrador"], ["editor", "Editor"], ["viewer", "Solo lectura"]]) { const option = new Option(text, value, false, value === member.role); select.append(option); }
+      const lastAdmin = member.role === "admin" && admins <= 1;
+      select.disabled = lastAdmin; select.dataset.action = "role";
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "member-remove"; remove.dataset.action = "remove"; remove.textContent = "×"; remove.setAttribute("aria-label", `Quitar a ${member.email}`); remove.disabled = lastAdmin;
+      row.append(label, select, remove); return row;
+    }));
+  }
+
+  async function memberAction(action) {
+    setCloudError(els.memberError);
+    try { await action(); await refreshMembers(); }
+    catch (error) { setCloudError(els.memberError, friendlyCloudError(error)); await refreshMembers(true).catch(() => {}); }
+  }
+
+  function onMemberListChange(event) {
+    const select = event.target.closest('select[data-action="role"]'); if (!select) return;
+    const userId = select.closest("li").dataset.userId, previous = members.find(member => member.user_id === userId)?.role;
+    if (userId === cloud.user?.id && select.value !== "admin" && !confirm("Vas a quitarte el rol de administrador y no podrás deshacerlo tú. ¿Continuar?")) { select.value = previous; return; }
+    memberAction(async () => { await cloud.setMemberRole(userId, select.value); showToast("Rol actualizado", "✓"); if (userId === cloud.user?.id) { await cloud.loadMembership(); updateCloudUI(); } });
+  }
+
+  function onMemberListClick(event) {
+    const button = event.target.closest('button[data-action="remove"]'); if (!button) return;
+    const userId = button.closest("li").dataset.userId, member = members.find(item => item.user_id === userId); if (!member) return;
+    if (!confirm(`¿Quitar a ${member.email} del equipo? Perderá el acceso a las jugadas.`)) return;
+    memberAction(async () => { await cloud.removeMember(userId); showToast("Miembro eliminado", "×"); if (userId === cloud.user?.id) { await logoutCloud(); } });
+  }
+
+  function onMemberAdd(event) {
+    event.preventDefault(); els.memberAddBtn.disabled = true;
+    const email = els.memberEmailInput.value.trim();
+    memberAction(async () => { await cloud.addMember(email, els.memberRoleSelect.value); els.memberEmailInput.value = ""; showToast("Miembro añadido", "✓"); }).finally(() => { els.memberAddBtn.disabled = false; });
   }
 
   async function enableShareLink() {
@@ -801,8 +863,29 @@
     if (!els.cloudDialog.open) els.cloudDialog.showModal();
   }
 
+  let signupMode = false;
+  function setSignupMode(on) {
+    signupMode = on; setCloudError(els.cloudLoginError);
+    els.cloudLoginBtn.textContent = on ? "Crear cuenta" : "Iniciar sesión y sincronizar";
+    els.cloudModeBtn.textContent = on ? "¿Ya tienes cuenta? Iniciar sesión" : "¿No tienes cuenta? Crear cuenta";
+    els.cloudPasswordInput.autocomplete = on ? "new-password" : "current-password";
+    els.cloudLoginHelp.textContent = on ? "Crear la cuenta no da acceso por sí solo: después tu administrador debe añadirte al equipo con tu correo." : "Solo los miembros dados de alta en HCCocentainta pueden acceder.";
+  }
+
+  async function signUpToCloud() {
+    setCloudError(els.cloudLoginError); els.cloudLoginBtn.disabled = true; els.cloudLoginBtn.textContent = "Creando cuenta…";
+    try {
+      const { needsConfirmation } = await cloud.signUp(els.cloudEmailInput.value.trim(), els.cloudPasswordInput.value);
+      els.cloudPasswordInput.value = ""; setSignupMode(false);
+      els.cloudLoginHelp.textContent = needsConfirmation ? "Cuenta creada. Confirma tu correo con el mensaje que te hemos enviado y pide a tu administrador que te añada al equipo." : "Cuenta creada. Pide a tu administrador que te añada al equipo con este correo y después inicia sesión.";
+      showToast("Cuenta creada", "✓");
+    } catch (error) { setCloudError(els.cloudLoginError, friendlyCloudError(error)); }
+    finally { els.cloudLoginBtn.disabled = false; els.cloudLoginBtn.textContent = signupMode ? "Crear cuenta" : "Iniciar sesión y sincronizar"; }
+  }
+
   async function loginToCloud(event) {
     event.preventDefault();
+    if (signupMode) return signUpToCloud();
     setCloudError(els.cloudLoginError); els.cloudLoginBtn.disabled = true; els.cloudLoginBtn.textContent = "Conectando…";
     try {
       await cloud.signIn(els.cloudEmailInput.value.trim(), els.cloudPasswordInput.value);
@@ -1108,6 +1191,8 @@
   els.playMenuDialog.addEventListener("click", onPlayMenuClick);
   els.playMenuDialog.addEventListener("click", event => { if (event.target === els.playMenuDialog) els.playMenuDialog.close(); });
   els.cloudAccountBtn.addEventListener("click", openCloudDialog); els.mobileCloudBtn.addEventListener("click", openCloudDialog); els.cloudLoginForm.addEventListener("submit", loginToCloud);
+  els.cloudModeBtn.addEventListener("click", () => setSignupMode(!signupMode));
+  els.memberAddForm.addEventListener("submit", onMemberAdd); els.memberList.addEventListener("change", onMemberListChange); els.memberList.addEventListener("click", onMemberListClick);
   $("#closeCloudDialogBtn").addEventListener("click", () => els.cloudDialog.close()); $("#cloudLogoutBtn").addEventListener("click", logoutCloud);
   els.cloudSyncBtn.addEventListener("click", () => { els.cloudSyncBtn.disabled = true; syncCloudLibrary({ announce: true }); });
   els.toolbarPin.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); setToolbarPinned(!toolbarPinned); });

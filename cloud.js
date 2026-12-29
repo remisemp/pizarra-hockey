@@ -86,6 +86,12 @@
       return this.session;
     }
 
+    // Registro de una cuenta nueva. No inicia sesión: sin equipo no hay nada que ver hasta que un administrador la añada.
+    async signUp(email, password) {
+      const data = await this.authRequest("/signup", { method: "POST", body: JSON.stringify({ email, password }) });
+      return { needsConfirmation: !data?.access_token };
+    }
+
     async restoreSession() {
       this.captureAuthCallback();
       if (!this.session) {
@@ -225,6 +231,19 @@
       this.team.share_token = rows[0].share_token;
       return this.team.share_token;
     }
+
+    // Gestión de miembros (solo administradores; ver supabase/members.sql). Los errores llegan como código en el mensaje.
+    async rpc(name, body = {}) {
+      await this.ensureSession();
+      const call = async () => fetch(`${this.url}/rest/v1/rpc/${name}`, { method: "POST", headers: { ...this.authHeaders(this.session.accessToken), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      let response = await call();
+      if (response.status === 401) { await this.refreshSession(); response = await call(); }
+      return this.parseResponse(response);
+    }
+    listMembers() { return this.rpc("list_team_members"); }
+    addMember(email, role) { return this.rpc("add_team_member", { p_email: email, p_role: role }); }
+    setMemberRole(userId, role) { return this.rpc("set_team_member_role", { p_user_id: userId, p_role: role }); }
+    removeMember(userId) { return this.rpc("remove_team_member", { p_user_id: userId }); }
 
     async deletePlay(playId) {
       if (!this.team) await this.loadMembership();

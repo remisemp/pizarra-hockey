@@ -226,7 +226,8 @@
         <label>Contraseña<input id="cloudPasswordInput" type="password" autocomplete="current-password" minlength="6" required placeholder="••••••••"></label>
         <p class="cloud-error" id="cloudLoginError" role="alert" hidden></p>
         <button class="save-button cloud-submit" id="cloudLoginBtn" type="submit">Iniciar sesión y sincronizar</button>
-        <p class="cloud-help">Solo los miembros dados de alta en HCCocentainta pueden acceder.</p>
+        <button class="link-button" id="cloudModeBtn" type="button">¿No tienes cuenta? Crear cuenta</button>
+        <p class="cloud-help" id="cloudLoginHelp">Solo los miembros dados de alta en HCCocentainta pueden acceder.</p>
       </form>
 
       <section class="cloud-session" id="cloudSessionPanel" hidden>
@@ -246,6 +247,17 @@
           <button class="save-button" id="shareEnableBtn" type="button">Crear enlace para jugadores</button>
           <button class="cancel-button" id="shareDisableBtn" type="button">Desactivar enlace</button>
           <p class="cloud-error" id="shareError" role="alert" hidden></p>
+        </div>
+        <div class="share-card" id="membersCard" hidden>
+          <strong>Miembros del equipo</strong>
+          <p>Las personas deben crear primero su cuenta desde «Crear cuenta». Después añádelas aquí con su correo.</p>
+          <ul class="member-list" id="memberList"></ul>
+          <form class="member-add" id="memberAddForm">
+            <input id="memberEmailInput" type="email" required autocomplete="off" autocapitalize="none" placeholder="correo@club.com" aria-label="Correo del nuevo miembro">
+            <select id="memberRoleSelect" aria-label="Rol"><option value="viewer">Solo lectura</option><option value="editor" selected>Editor</option><option value="admin">Administrador</option></select>
+            <button class="save-button" id="memberAddBtn" type="submit">Añadir</button>
+          </form>
+          <p class="cloud-error" id="memberError" role="alert" hidden></p>
         </div>
         <p class="cloud-error" id="cloudSessionError" role="alert" hidden></p>
         <div class="dialog-actions cloud-actions"><button class="cancel-button" id="cloudLogoutBtn" type="button">Cerrar sesión</button><button class="save-button" id="cloudSyncBtn" type="button">Sincronizar ahora</button></div>
